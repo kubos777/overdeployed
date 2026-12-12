@@ -1,0 +1,66 @@
+{
+  "id": "level-09",
+  "order": 9,
+  "topic": "Jefe: arquitectura combinada",
+  "title": "Jefe: Arquitectura Reactiva",
+  "story": "Une frontend global, GraphQL en vivo, colas desacopladas, bus de eventos e IA generativa para procesar miles de jugadas.",
+  "difficulty": 9,
+  "parTimeSec": 150,
+  "slots": [
+    { "id": "s1", "role": "DNS público con dominio propio", "x": 0.16, "y": 0.15 },
+    { "id": "s2", "role": "CDN global del juego web", "x": 0.5, "y": 0.15 },
+    { "id": "s3", "role": "Autenticación de jugadores", "x": 0.84, "y": 0.15 },
+    { "id": "s4", "role": "API GraphQL en tiempo real", "x": 0.5, "y": 0.42 },
+    { "id": "s5", "role": "Tabla NoSQL de resultados", "x": 0.16, "y": 0.55 },
+    { "id": "s6", "role": "Validar jugadas sin servidor", "x": 0.5, "y": 0.68 },
+    { "id": "s7", "role": "Bus de eventos por reglas", "x": 0.84, "y": 0.55 },
+    { "id": "s8", "role": "Cola asíncrona para desacoplar", "x": 0.25, "y": 0.86 },
+    { "id": "s9", "role": "Generar retos con modelos IA", "x": 0.78, "y": 0.86 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "enruta" },
+    { "from": "s2", "to": "s4", "label": "conecta" },
+    { "from": "s3", "to": "s4", "label": "valida token" },
+    { "from": "s4", "to": "s5", "label": "lee/escribe" },
+    { "from": "s4", "to": "s6", "label": "invoca" },
+    { "from": "s6", "to": "s7", "label": "publica evento" },
+    { "from": "s7", "to": "s8", "label": "encola tarea" },
+    { "from": "s6", "to": "s9", "label": "solicita reto" }
+  ],
+  "cards": [
+    { "cardId": "c-route53", "serviceId": "route53" },
+    { "cardId": "c-cloudfront", "serviceId": "cloudfront" },
+    { "cardId": "c-cognito", "serviceId": "cognito" },
+    { "cardId": "c-appsync", "serviceId": "appsync" },
+    { "cardId": "c-dynamodb", "serviceId": "dynamodb" },
+    { "cardId": "c-lambda", "serviceId": "lambda" },
+    { "cardId": "c-eventbridge", "serviceId": "eventbridge" },
+    { "cardId": "c-sqs", "serviceId": "sqs" },
+    { "cardId": "c-bedrock", "serviceId": "bedrock" },
+    { "cardId": "c-apigw", "serviceId": "api-gateway" },
+    { "cardId": "c-sns", "serviceId": "sns" },
+    { "cardId": "c-rds", "serviceId": "rds" },
+    { "cardId": "c-fargate", "serviceId": "fargate" },
+    { "cardId": "c-alb", "serviceId": "alb" },
+    { "cardId": "c-waf", "serviceId": "waf" },
+    { "cardId": "c-elasticache", "serviceId": "elasticache" }
+  ],
+  "answer": {
+    "s1": "c-route53",
+    "s2": "c-cloudfront",
+    "s3": "c-cognito",
+    "s4": "c-appsync",
+    "s5": "c-dynamodb",
+    "s6": "c-lambda",
+    "s7": "c-eventbridge",
+    "s8": "c-sqs",
+    "s9": "c-bedrock"
+  },
+  "hints": [
+    { "id": "h-09-eb", "serviceId": "eventbridge", "text": "Enruta eventos entre microservicios filtrando patrones JSON con reglas." },
+    { "id": "h-09-sqs", "serviceId": "sqs", "text": "Retiene mensajes de forma confiable hasta que un consumidor los procesa." },
+    { "id": "h-09-appsync", "serviceId": "appsync", "text": "Empuja actualizaciones del ranking en vivo a todos los clientes conectados." },
+    { "id": "h-09-bedrock", "serviceId": "bedrock", "text": "Genera niveles dinámicos invocando modelos fundacionales vía Converse API." },
+    { "id": "h-09-dynamo", "serviceId": "dynamodb", "text": "Almacena el tablero de posiciones con latencia estable bajo carga alta." }
+  ]
+}

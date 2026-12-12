@@ -1,0 +1,55 @@
+{
+  "id": "level-06",
+  "order": 6,
+  "topic": "Amplify",
+  "title": "Stack fullstack veloz",
+  "story": "Lanza un juego web completo con despliegue continuo, GraphQL en tiempo real, base NoSQL, funciones y monitoreo.",
+  "difficulty": 6,
+  "parTimeSec": 110,
+  "slots": [
+    { "id": "s1", "role": "Desplegar frontend y backend desde Git", "x": 0.2, "y": 0.2 },
+    { "id": "s2", "role": "CDN global del sitio estático", "x": 0.5, "y": 0.2 },
+    { "id": "s3", "role": "Login de usuarios finales", "x": 0.82, "y": 0.2 },
+    { "id": "s4", "role": "API GraphQL con tiempo real", "x": 0.5, "y": 0.5 },
+    { "id": "s5", "role": "Tabla NoSQL para puntajes", "x": 0.2, "y": 0.82 },
+    { "id": "s6", "role": "Validar jugadas en servidor", "x": 0.55, "y": 0.82 },
+    { "id": "s7", "role": "Registrar logs y métricas", "x": 0.85, "y": 0.82 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "publica en" },
+    { "from": "s3", "to": "s4", "label": "autoriza" },
+    { "from": "s4", "to": "s5", "label": "persiste" },
+    { "from": "s4", "to": "s6", "label": "invoca" },
+    { "from": "s6", "to": "s7", "label": "envía logs" }
+  ],
+  "cards": [
+    { "cardId": "c-amplify", "serviceId": "amplify" },
+    { "cardId": "c-cloudfront", "serviceId": "cloudfront" },
+    { "cardId": "c-cognito", "serviceId": "cognito" },
+    { "cardId": "c-appsync", "serviceId": "appsync" },
+    { "cardId": "c-dynamodb", "serviceId": "dynamodb" },
+    { "cardId": "c-lambda", "serviceId": "lambda" },
+    { "cardId": "c-cloudwatch", "serviceId": "cloudwatch" },
+    { "cardId": "c-apigw", "serviceId": "api-gateway" },
+    { "cardId": "c-ec2", "serviceId": "ec2" },
+    { "cardId": "c-rds", "serviceId": "rds" },
+    { "cardId": "c-sso", "serviceId": "iam-identity-center" },
+    { "cardId": "c-codepipeline", "serviceId": "codepipeline" }
+  ],
+  "answer": {
+    "s1": "c-amplify",
+    "s2": "c-cloudfront",
+    "s3": "c-cognito",
+    "s4": "c-appsync",
+    "s5": "c-dynamodb",
+    "s6": "c-lambda",
+    "s7": "c-cloudwatch"
+  },
+  "hints": [
+    { "id": "h-06-amplify", "serviceId": "amplify", "text": "Conecta tu rama main y aprovisiona hosting y backend en TypeScript." },
+    { "id": "h-06-appsync", "serviceId": "appsync", "text": "Ofrece consultas, mutaciones y suscripciones en vivo sin manejar WebSockets." },
+    { "id": "h-06-dynamo", "serviceId": "dynamodb", "text": "Persiste perfiles y rankings con respuestas consistentes de un dígito en ms." },
+    { "id": "h-06-cloudwatch", "serviceId": "cloudwatch", "text": "Centraliza trazas de ejecución y dispara alertas si suben los errores." },
+    { "id": "h-06-lambda", "serviceId": "lambda", "text": "Ejecuta lógica segura del lado servidor invocada desde un resolver." }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "level-08",
+  "order": 8,
+  "topic": "De prototipo a producción",
+  "title": "Lista para producción",
+  "story": "Lleva tu demo del hackatón a producción real: CI/CD automatizado, infraestructura como código, permisos mínimos y alertas.",
+  "difficulty": 8,
+  "parTimeSec": 120,
+  "slots": [
+    { "id": "s1", "role": "Automatizar build y entrega CI/CD", "x": 0.18, "y": 0.2 },
+    { "id": "s2", "role": "Crear recursos con plantillas IaC", "x": 0.5, "y": 0.2 },
+    { "id": "s3", "role": "Roles con privilegios mínimos", "x": 0.82, "y": 0.2 },
+    { "id": "s4", "role": "Guardar llaves de API cifradas", "x": 0.2, "y": 0.54 },
+    { "id": "s5", "role": "Firewall contra ataques web", "x": 0.8, "y": 0.54 },
+    { "id": "s6", "role": "Monitorear errores y métricas", "x": 0.22, "y": 0.84 },
+    { "id": "s7", "role": "Vigilar tope mensual de gasto", "x": 0.52, "y": 0.84 },
+    { "id": "s8", "role": "Enviar notificaciones de alarma", "x": 0.82, "y": 0.84 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "despliega" },
+    { "from": "s2", "to": "s3", "label": "asigna roles" },
+    { "from": "s2", "to": "s4", "label": "inyecta secreto" },
+    { "from": "s2", "to": "s5", "label": "habilita" },
+    { "from": "s6", "to": "s8", "label": "dispara" },
+    { "from": "s7", "to": "s8", "label": "alerta costo" }
+  ],
+  "cards": [
+    { "cardId": "c-codepipeline", "serviceId": "codepipeline" },
+    { "cardId": "c-cloudformation", "serviceId": "cloudformation" },
+    { "cardId": "c-iam", "serviceId": "iam" },
+    { "cardId": "c-secrets", "serviceId": "secrets-manager" },
+    { "cardId": "c-waf", "serviceId": "waf" },
+    { "cardId": "c-cloudwatch", "serviceId": "cloudwatch" },
+    { "cardId": "c-budgets", "serviceId": "budgets" },
+    { "cardId": "c-sns", "serviceId": "sns" },
+    { "cardId": "c-cost-exp", "serviceId": "cost-explorer" },
+    { "cardId": "c-orgs", "serviceId": "organizations" },
+    { "cardId": "c-sqs", "serviceId": "sqs" },
+    { "cardId": "c-eb", "serviceId": "eventbridge" },
+    { "cardId": "c-amplify", "serviceId": "amplify" },
+    { "cardId": "c-cognito", "serviceId": "cognito" }
+  ],
+  "answer": {
+    "s1": "c-codepipeline",
+    "s2": "c-cloudformation",
+    "s3": "c-iam",
+    "s4": "c-secrets",
+    "s5": "c-waf",
+    "s6": "c-cloudwatch",
+    "s7": "c-budgets",
+    "s8": "c-sns"
+  },
+  "hints": [
+    { "id": "h-08-pipeline", "serviceId": "codepipeline", "text": "Modela las etapas de código, compilación y despliegue tras cada push." },
+    { "id": "h-08-cfn", "serviceId": "cloudformation", "text": "Aprovisiona stacks repetibles desde archivos declarativos JSON o YAML." },
+    { "id": "h-08-iam", "serviceId": "iam", "text": "Define políticas exactas de qué recurso puede invocar otro recurso." },
+    { "id": "h-08-budgets", "serviceId": "budgets", "text": "Envía avisos automáticos si tu consumo real o proyectado supera un límite." },
+    { "id": "h-08-secrets", "serviceId": "secrets-manager", "text": "Almacena tokens externos cifrados con rotación programada." }
+  ]
+}

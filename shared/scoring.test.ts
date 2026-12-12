@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scoreFor, starsFor, timeBonus, unlocksNext } from "./scoring";
+import { MAX_DEPLOY_ATTEMPTS, hasAttemptsLeft, scoreFor, starsFor, timeBonus, timeLimitFor, unlocksNext } from "./scoring";
 
 describe("starsFor", () => {
   it("aplica los umbrales", () => {
@@ -35,5 +35,21 @@ describe("unlocksNext", () => {
   it("requiere al menos 1 estrella", () => {
     expect(unlocksNext(0)).toBe(false);
     expect(unlocksNext(1)).toBe(true);
+  });
+});
+
+describe("límites de tiempo e intentos", () => {
+  it("timeLimitFor es 2×parTimeSec", () => {
+    expect(timeLimitFor(90)).toBe(180);
+    expect(timeLimitFor(180)).toBe(360);
+  });
+
+  it("hasAttemptsLeft permite hasta MAX_DEPLOY_ATTEMPTS (3)", () => {
+    expect(MAX_DEPLOY_ATTEMPTS).toBe(3);
+    expect(hasAttemptsLeft(0)).toBe(true);
+    expect(hasAttemptsLeft(1)).toBe(true);
+    expect(hasAttemptsLeft(2)).toBe(true);
+    expect(hasAttemptsLeft(3)).toBe(false);
+    expect(hasAttemptsLeft(4)).toBe(false);
   });
 });

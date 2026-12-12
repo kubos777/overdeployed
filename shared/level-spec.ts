@@ -31,21 +31,24 @@ export const EdgeSchema = z.object({
 export const CardSchema = z.object({ cardId: id, serviceId: id });
 export const HintSchema = z.object({ id, serviceId: id, text: z.string().min(10).max(140) });
 
-export const LevelSpecSchema = z
-  .object({
-    id,
-    order: z.number().int().min(1),
-    topic: z.string().min(3),
-    title: z.string().min(3).max(60),
-    story: z.string().min(10).max(220),
-    difficulty: z.number().int().min(1).max(10),
-    parTimeSec: z.number().int().min(30).max(900),
-    slots: z.array(SlotSchema).min(3).max(12),
-    edges: z.array(EdgeSchema),
-    cards: z.array(CardSchema).min(4).max(24),
-    answer: z.record(z.string(), z.string()), // slotId -> cardId (SOLO servidor)
-    hints: z.array(HintSchema).min(1),
-  })
+export const LevelBaseObjectSchema = z.object({
+  id,
+  order: z.number().int().min(1),
+  topic: z.string().min(3),
+  title: z.string().min(3).max(60),
+  story: z.string().min(10).max(220),
+  difficulty: z.number().int().min(1).max(10),
+  parTimeSec: z.number().int().min(30).max(900),
+  slots: z.array(SlotSchema).min(3).max(12),
+  edges: z.array(EdgeSchema),
+  cards: z.array(CardSchema).min(4).max(24),
+  answer: z.record(z.string(), z.string()), // slotId -> cardId (SOLO servidor)
+  hints: z.array(HintSchema).min(1),
+})
+
+export const LevelPublicSchema = LevelBaseObjectSchema.omit({ answer: true })
+
+export const LevelSpecSchema = LevelBaseObjectSchema
   .superRefine((lvl, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
     const slotIds = lvl.slots.map((s) => s.id);

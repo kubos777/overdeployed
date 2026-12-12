@@ -1,0 +1,51 @@
+{
+  "id": "level-04",
+  "order": 4,
+  "topic": "Almacenamiento y bases de datos",
+  "title": "Bóveda de datos veloz",
+  "story": "Tu app maneja archivos pesados, órdenes transaccionales, sesiones ultrarrápidas, búsqueda de texto y credenciales seguras.",
+  "difficulty": 4,
+  "parTimeSec": 100,
+  "slots": [
+    { "id": "s1", "role": "Guardar imágenes y respaldos", "x": 0.18, "y": 0.25 },
+    { "id": "s2", "role": "Base relacional SQL administrada", "x": 0.5, "y": 0.25 },
+    { "id": "s3", "role": "Guardar y rotar contraseñas BD", "x": 0.82, "y": 0.25 },
+    { "id": "s4", "role": "Base NoSQL clave-valor en ms", "x": 0.22, "y": 0.72 },
+    { "id": "s5", "role": "Caché en memoria para lecturas", "x": 0.52, "y": 0.72 },
+    { "id": "s6", "role": "Motor de búsqueda y vectores", "x": 0.82, "y": 0.72 }
+  ],
+  "edges": [
+    { "from": "s3", "to": "s2", "label": "provee clave" },
+    { "from": "s5", "to": "s2", "label": "acelera" },
+    { "from": "s4", "to": "s6", "label": "indexa" },
+    { "from": "s1", "to": "s6", "label": "alimenta docs" }
+  ],
+  "cards": [
+    { "cardId": "c-s3", "serviceId": "s3" },
+    { "cardId": "c-rds", "serviceId": "rds" },
+    { "cardId": "c-secrets-manager", "serviceId": "secrets-manager" },
+    { "cardId": "c-dynamodb", "serviceId": "dynamodb" },
+    { "cardId": "c-elasticache", "serviceId": "elasticache" },
+    { "cardId": "c-opensearch", "serviceId": "opensearch-serverless" },
+    { "cardId": "c-iam", "serviceId": "iam" },
+    { "cardId": "c-sqs", "serviceId": "sqs" },
+    { "cardId": "c-cloudfront", "serviceId": "cloudfront" },
+    { "cardId": "c-lambda", "serviceId": "lambda" }
+  ],
+  "answer": {
+    "s1": "c-s3",
+    "s2": "c-rds",
+    "s3": "c-secrets-manager",
+    "s4": "c-dynamodb",
+    "s5": "c-elasticache",
+    "s6": "c-opensearch"
+  },
+  "hints": [
+    { "id": "h-04-s3", "serviceId": "s3", "text": "Almacena objetos ilimitados organizados en buckets con alta durabilidad." },
+    { "id": "h-04-rds", "serviceId": "rds", "text": "Administra backups y parches de motores como PostgreSQL o MySQL." },
+    { "id": "h-04-secrets", "serviceId": "secrets-manager", "text": "Evita credenciales en código y las rota automáticamente contra la base." },
+    { "id": "h-04-dynamo", "serviceId": "dynamodb", "text": "Escala a millones de peticiones con tablas sin esquema fijo en milisegundos." },
+    { "id": "h-04-elasticache", "serviceId": "elasticache", "text": "Usa Redis o Valkey en RAM para responder consultas repetidas en microsegundos." },
+    { "id": "h-04-opensearch", "serviceId": "opensearch-serverless", "text": "Permite búsquedas full-text y similitud vectorial sin operar nodos." }
+  ]
+}

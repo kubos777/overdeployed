@@ -1,0 +1,56 @@
+{
+  "id": "level-05",
+  "order": 5,
+  "topic": "Frontend, autenticación y redes",
+  "title": "Portal web blindado",
+  "story": "Publica tu web global con dominio propio, protección contra ataques, inicio de sesión de usuarios y una API REST protegida.",
+  "difficulty": 5,
+  "parTimeSec": 110,
+  "slots": [
+    { "id": "s1", "role": "Resolver el dominio DNS público", "x": 0.2, "y": 0.16 },
+    { "id": "s2", "role": "Bloquear tráfico web malicioso", "x": 0.5, "y": 0.16 },
+    { "id": "s3", "role": "Entregar contenido cerca del usuario", "x": 0.5, "y": 0.42 },
+    { "id": "s4", "role": "Alojar archivos estáticos del sitio", "x": 0.2, "y": 0.7 },
+    { "id": "s5", "role": "Autenticar usuarios de la app", "x": 0.82, "y": 0.42 },
+    { "id": "s6", "role": "Publicar y proteger APIs HTTP", "x": 0.55, "y": 0.72 },
+    { "id": "s7", "role": "Red privada para recursos internos", "x": 0.82, "y": 0.84 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s3", "label": "apunta a" },
+    { "from": "s2", "to": "s3", "label": "protege" },
+    { "from": "s3", "to": "s4", "label": "sirve SPA" },
+    { "from": "s3", "to": "s6", "label": "reenvía /api" },
+    { "from": "s5", "to": "s6", "label": "autoriza JWT" },
+    { "from": "s6", "to": "s7", "label": "conecta" }
+  ],
+  "cards": [
+    { "cardId": "c-route53", "serviceId": "route53" },
+    { "cardId": "c-waf", "serviceId": "waf" },
+    { "cardId": "c-cloudfront", "serviceId": "cloudfront" },
+    { "cardId": "c-s3", "serviceId": "s3" },
+    { "cardId": "c-cognito", "serviceId": "cognito" },
+    { "cardId": "c-api-gw", "serviceId": "api-gateway" },
+    { "cardId": "c-vpc", "serviceId": "vpc" },
+    { "cardId": "c-alb", "serviceId": "alb" },
+    { "cardId": "c-sso", "serviceId": "iam-identity-center" },
+    { "cardId": "c-appsync", "serviceId": "appsync" },
+    { "cardId": "c-sns", "serviceId": "sns" },
+    { "cardId": "c-secrets", "serviceId": "secrets-manager" }
+  ],
+  "answer": {
+    "s1": "c-route53",
+    "s2": "c-waf",
+    "s3": "c-cloudfront",
+    "s4": "c-s3",
+    "s5": "c-cognito",
+    "s6": "c-api-gw",
+    "s7": "c-vpc"
+  },
+  "hints": [
+    { "id": "h-05-route53", "serviceId": "route53", "text": "Traduce nombres como miapp.com a tus puntos de entrada en la nube." },
+    { "id": "h-05-waf", "serviceId": "waf", "text": "Filtra inyecciones SQL, bots y picos sospechosos antes de llegar al origen." },
+    { "id": "h-05-cloudfront", "serviceId": "cloudfront", "text": "Cachea tu sitio en ubicaciones de borde alrededor del mundo." },
+    { "id": "h-05-cognito", "serviceId": "cognito", "text": "Maneja registro de jugadores finales, login y tokens JWT." },
+    { "id": "h-05-apigw", "serviceId": "api-gateway", "text": "Puerta frontal administrada para endpoints REST o WebSocket con throttling." }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "id": "level-07",
+  "order": 7,
+  "topic": "IA generativa en tus aplicaciones",
+  "title": "Asistente RAG seguro",
+  "story": "Construye un copiloto documental: los usuarios suben PDFs, buscan fragmentos vectoriales y reciben respuestas filtradas.",
+  "difficulty": 7,
+  "parTimeSec": 120,
+  "slots": [
+    { "id": "s1", "role": "Identidad de usuarios de la app", "x": 0.16, "y": 0.2 },
+    { "id": "s2", "role": "Exponer endpoint HTTP de chat", "x": 0.48, "y": 0.2 },
+    { "id": "s3", "role": "Orquestar el prompt en backend", "x": 0.48, "y": 0.48 },
+    { "id": "s4", "role": "Modelo fundacional generativo", "x": 0.82, "y": 0.25 },
+    { "id": "s5", "role": "Aplicar políticas de seguridad IA", "x": 0.82, "y": 0.52 },
+    { "id": "s6", "role": "Sincronizar documentos para RAG", "x": 0.48, "y": 0.78 },
+    { "id": "s7", "role": "Guardar los PDFs originales", "x": 0.16, "y": 0.78 },
+    { "id": "s8", "role": "Almacén vectorial sin servidores", "x": 0.82, "y": 0.82 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "autentica" },
+    { "from": "s2", "to": "s3", "label": "dispara" },
+    { "from": "s3", "to": "s4", "label": "invoca LLM" },
+    { "from": "s3", "to": "s5", "label": "verifica" },
+    { "from": "s3", "to": "s6", "label": "consulta" },
+    { "from": "s7", "to": "s6", "label": "fuente" },
+    { "from": "s6", "to": "s8", "label": "busca vectores" }
+  ],
+  "cards": [
+    { "cardId": "c-cognito", "serviceId": "cognito" },
+    { "cardId": "c-apigw", "serviceId": "api-gateway" },
+    { "cardId": "c-lambda", "serviceId": "lambda" },
+    { "cardId": "c-bedrock", "serviceId": "bedrock" },
+    { "cardId": "c-guardrails", "serviceId": "bedrock-guardrails" },
+    { "cardId": "c-kb", "serviceId": "bedrock-knowledge-bases" },
+    { "cardId": "c-s3", "serviceId": "s3" },
+    { "cardId": "c-opensearch", "serviceId": "opensearch-serverless" },
+    { "cardId": "c-agentcore", "serviceId": "bedrock-agentcore" },
+    { "cardId": "c-dynamo", "serviceId": "dynamodb" },
+    { "cardId": "c-rds", "serviceId": "rds" },
+    { "cardId": "c-elasticache", "serviceId": "elasticache" },
+    { "cardId": "c-waf", "serviceId": "waf" },
+    { "cardId": "c-sns", "serviceId": "sns" }
+  ],
+  "answer": {
+    "s1": "c-cognito",
+    "s2": "c-apigw",
+    "s3": "c-lambda",
+    "s4": "c-bedrock",
+    "s5": "c-guardrails",
+    "s6": "c-kb",
+    "s7": "c-s3",
+    "s8": "c-opensearch"
+  },
+  "hints": [
+    { "id": "h-07-bedrock", "serviceId": "bedrock", "text": "Ejecuta inferencia con modelos como Nova o Claude sin entrenar ni alojar GPUs." },
+    { "id": "h-07-kb", "serviceId": "bedrock-knowledge-bases", "text": "Automatiza fragmentar archivos, crear embeddings y recuperar contexto." },
+    { "id": "h-07-opensearch", "serviceId": "opensearch-serverless", "text": "Índice vectorial gestionado que escala solo según las consultas." },
+    { "id": "h-07-guardrails", "serviceId": "bedrock-guardrails", "text": "Aplica reglas de contenido y privacidad de forma independiente al modelo." },
+    { "id": "h-07-s3", "serviceId": "s3", "text": "Repositorio ideal para subir los manuales y PDFs fuente." }
+  ]
+}

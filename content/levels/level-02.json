@@ -1,0 +1,46 @@
+{
+  "id": "level-02",
+  "order": 2,
+  "topic": "Agentes de IA + AWS",
+  "title": "El primer agente inteligente",
+  "story": "Tu asistente virtual debe razonar, consultar manuales internos, cuidar lo que responde y ejecutar herramientas del negocio.",
+  "difficulty": 2,
+  "parTimeSec": 90,
+  "slots": [
+    { "id": "s1", "role": "Orquestar y operar el agente", "x": 0.5, "y": 0.18 },
+    { "id": "s2", "role": "Modelo fundacional de razonamiento", "x": 0.2, "y": 0.48 },
+    { "id": "s3", "role": "Consultar documentos propios (RAG)", "x": 0.5, "y": 0.52 },
+    { "id": "s4", "role": "Filtrar respuestas inseguras", "x": 0.8, "y": 0.48 },
+    { "id": "s5", "role": "Ejecutar herramienta sin servidor", "x": 0.5, "y": 0.84 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "razona con" },
+    { "from": "s1", "to": "s3", "label": "busca contexto" },
+    { "from": "s1", "to": "s4", "label": "valida salida" },
+    { "from": "s1", "to": "s5", "label": "invoca acción" }
+  ],
+  "cards": [
+    { "cardId": "c-bedrock-agentcore", "serviceId": "bedrock-agentcore" },
+    { "cardId": "c-bedrock", "serviceId": "bedrock" },
+    { "cardId": "c-bedrock-kb", "serviceId": "bedrock-knowledge-bases" },
+    { "cardId": "c-bedrock-guardrails", "serviceId": "bedrock-guardrails" },
+    { "cardId": "c-lambda", "serviceId": "lambda" },
+    { "cardId": "c-ec2", "serviceId": "ec2" },
+    { "cardId": "c-sqs", "serviceId": "sqs" },
+    { "cardId": "c-cloudwatch", "serviceId": "cloudwatch" }
+  ],
+  "answer": {
+    "s1": "c-bedrock-agentcore",
+    "s2": "c-bedrock",
+    "s3": "c-bedrock-kb",
+    "s4": "c-bedrock-guardrails",
+    "s5": "c-lambda"
+  },
+  "hints": [
+    { "id": "h-02-agentcore", "serviceId": "bedrock-agentcore", "text": "Plataforma dedicada a desplegar y gestionar el ciclo de vida de agentes autónomos." },
+    { "id": "h-02-bedrock", "serviceId": "bedrock", "text": "Expone modelos de lenguaje de varios proveedores mediante una sola API administrada." },
+    { "id": "h-02-kb", "serviceId": "bedrock-knowledge-bases", "text": "Indexa tus archivos para inyectar contexto actualizado al prompt sin reentrenar." },
+    { "id": "h-02-guardrails", "serviceId": "bedrock-guardrails", "text": "Bloquea temas prohibidos, datos sensibles o alucinaciones antes de responder." },
+    { "id": "h-02-lambda", "serviceId": "lambda", "text": "Corre funciones breves bajo demanda y cobra solo por los milisegundos usados." }
+  ]
+}

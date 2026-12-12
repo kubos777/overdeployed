@@ -1,4 +1,14 @@
-export type Stars = 0 | 1 | 2 | 3;
+export type Stars = 0 | 1 | 2 | 3
+
+export const MAX_DEPLOY_ATTEMPTS = 3
+
+export function timeLimitFor(parTimeSec: number): number {
+  return parTimeSec * 2
+}
+
+export function hasAttemptsLeft(failedDeploys: number): boolean {
+  return failedDeploys < MAX_DEPLOY_ATTEMPTS
+}
 
 export function starsFor(correct: number, total: number): Stars {
   if (total <= 0) return 0;
