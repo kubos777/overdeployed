@@ -9,6 +9,7 @@ interface SlotState {
   cardId: string | null
   circle: Phaser.GameObjects.Arc
   text: Phaser.GameObjects.Text
+  placeArc: Phaser.GameObjects.Arc
 }
 
 interface CardState {
@@ -56,6 +57,13 @@ export class LevelScene extends Phaser.Scene {
   private deployProgress = 0
   private elapsed = 0
   private lastTickSecond = 0
+  private activeNearSlot: SlotState | null = null
+
+  // Bound listener stored so it can be removed on shutdown
+  private onLoadLevel = (newLevel: LevelPublic): void => {
+    this.registry.set('levelPublic', newLevel)
+    this.scene.restart()
+  }
 
   // Input keys
   private keys!: {
@@ -93,6 +101,7 @@ export class LevelScene extends Phaser.Scene {
     this.elapsed = 0
     this.lastTickSecond = 0
     this.eWasDown = false
+    this.activeNearSlot = null
 
     this.drawDiagram()
     this.spawnCards()
@@ -102,6 +111,17 @@ export class LevelScene extends Phaser.Scene {
 
     // Emit initial slots state
     gameEvents.emit('SLOTS_UPDATED', { filled: 0, total: this.levelPublic.slots.length })
+
+    // LOAD_LEVEL stub: when the lobby sends a new level, restart this scene with that level.
+    // This channel is wired here so the event is never silently swallowed during backend integration.
+    gameEvents.on('LOAD_LEVEL', this.onLoadLevel)
+  }
+
+  // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  shutdown(): void {
+    // Remove the LOAD_LEVEL listener so it isn't duplicated if the scene restarts
+    gameEvents.off('LOAD_LEVEL', this.onLoadLevel)
   }
 
   // ─── Drawing ───────────────────────────────────────────────────────────────
@@ -166,7 +186,12 @@ export class LevelScene extends Phaser.Scene {
         })
         .setOrigin(0.5, 0)
 
-      this.slotStates.push({ slotId: slot.id, px, py, cardId: null, circle, text })
+      // Progress arc for the 0.6 s placement hold — hidden until the player holds [E] near this slot
+      const placeArc = this.add.arc(px, py, 36, 270, 270, false, 0x00ffcc, 0)
+      placeArc.setStrokeStyle(3, 0x00ffcc)
+      placeArc.setAlpha(0)
+
+      this.slotStates.push({ slotId: slot.id, px, py, cardId: null, circle, text, placeArc })
     }
 
     // Title
@@ -237,7 +262,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private createPlayer(): void {
-    this.player = this.add.rectangle(480, 580, 32, 32, 0x00ff88)
+    this.player = this.add.rectangle(480, 480, 32, 32, 0x00ff88)
     this.player.setStrokeStyle(2, 0x00aa55)
   }
 
@@ -265,6 +290,7 @@ export class LevelScene extends Phaser.Scene {
     this.handleInteraction(delta)
     this.updateHeldCardPosition()
     this.updateDeployProgressVisual()
+    this.updatePlaceProgressVisual(this.activeNearSlot)
   }
 
   private movePlayer(delta: number): void {
@@ -327,6 +353,9 @@ export class LevelScene extends Phaser.Scene {
     // Check deploy station proximity
     const nearDeploy =
       Math.hypot(px - this.deployStation.x, py - this.deployStation.y) < DEPLOY_RADIUS
+
+    // Track active slot for place-progress arc
+    this.activeNearSlot = nearSlot
 
     if (!this.heldCard) {
       // Pickup
@@ -446,6 +475,19 @@ export class LevelScene extends Phaser.Scene {
       this.deployProgressArc.setAlpha(1)
     } else {
       this.deployProgressArc.setAlpha(0)
+    }
+  }
+
+  /** Show/hide the progress ring on whichever slot the player is currently filling. */
+  private updatePlaceProgressVisual(nearSlot: SlotState | null): void {
+    for (const slot of this.slotStates) {
+      if (slot === nearSlot && this.heldCard && this.placeProgress > 0) {
+        const angle = (this.placeProgress / PLACE_HOLD_TIME) * 360
+        slot.placeArc.setEndAngle(270 + angle)
+        slot.placeArc.setAlpha(1)
+      } else {
+        slot.placeArc.setAlpha(0)
+      }
     }
   }
 

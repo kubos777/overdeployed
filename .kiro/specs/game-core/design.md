@@ -24,7 +24,7 @@ LevelScene
 
 **Transiciones:**
 - `BootScene → LevelScene`: llamada a `this.scene.start('LevelScene')` al final de `create()`.
-- En el futuro `LOAD_LEVEL` (React → Phaser) reiniciará `LevelScene` con un nuevo `LevelPublic`.
+- `LOAD_LEVEL` (React → Phaser): `LevelScene.create()` registra un listener que almacena el nuevo `LevelPublic` en el registry y llama a `this.scene.restart()`. El listener se elimina en `shutdown()` para evitar duplicados al reiniciar. Este canal está activo desde el primer hito jugable.
 
 ---
 
