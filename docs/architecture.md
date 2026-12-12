@@ -24,13 +24,13 @@ flowchart TD
 
     React -->|Amplify Auth SDK| Cognito
 
-    subgraph API["API GraphQL & Datos (Amplify Gen 2)"]
-        AppSync["AWS AppSync\n(GraphQL + Suscripciones)"]
-        DynAmplify["Amazon DynamoDB\nPlayerProfile · LevelProgress\nLeaderboardEntry · GeneratedLevel"]
+    subgraph API["API GraphQL & Realtime (Amplify Gen 2)"]
+        AppSync["AWS AppSync\n(GraphQL + WebSockets NONE_DS Co-op)"]
+        DynAmplify["Amazon DynamoDB\nPlayerProfile · LevelProgress\nLeaderboardEntry · GeneratedLevel · CoopRoom"]
         AppSync --> DynAmplify
     end
 
-    React -->|aws-amplify client| AppSync
+    React <-->|WebSocket onRoomEvent / GraphQL| AppSync
     AppSync -->|Cognito authorizer| Cognito
 
     subgraph Backend["Funciones Lambda (stack data)"]
@@ -74,8 +74,8 @@ flowchart TD
 | **Amplify Hosting** | Sirve la SPA (Vite build) vía CloudFront + S3 con CI/CD en `main` | ✅ Capa gratuita / créditos |
 | **Amazon CloudFront** | CDN global para el bundle y SVG del juego (< 5 MB) | ✅ 1 TB transfer / mes |
 | **Amazon Cognito** | Registro y login de jugadores (email + contraseña) | ✅ 50 000 MAU |
-| **AWS AppSync** | API GraphQL para perfil, progreso, caché y leaderboard en vivo | ✅ 250 000 ops / mes |
-| **Amazon DynamoDB** | Tablas Amplify + tablas CDK `LevelAnswers` y `RateLimit` | ✅ 25 GB, 25 WCU/RCU Always Free |
+| **AWS AppSync** | API GraphQL y WebSockets en tiempo real (`publishRoomEvent` / `onRoomEvent` sobre `NONE_DS`) para Co-op, perfil y leaderboard | ✅ 250 000 ops / mes |
+| **Amazon DynamoDB** | Tablas Amplify (`CoopRoom`, progreso, top) + tablas CDK `LevelAnswers` y `RateLimit` | ✅ 25 GB, 25 WCU/RCU Always Free |
 | **AWS Lambda (`submit-deploy`)** | Valida colocaciones en servidor, desbloqueo y puntajes | ✅ 1 M invocaciones / mes Always Free |
 | **AWS Lambda (`generate-level`)** | Genera retos dinámicos con Bedrock + fallback procedural `$0` | ✅ 1 M invocaciones / mes Always Free |
 | **Amazon Bedrock** | Converse API (`BEDROCK_MODEL_ID` por env, caché + límite 5/h) | ⚠️ Uso acotado con caché y fallback |

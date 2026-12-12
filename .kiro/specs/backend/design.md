@@ -13,11 +13,15 @@ Backend serverless unificado en **AWS Amplify Gen 2** (`amplify/`) con Cognito, 
 | `LevelProgress` | `identifier(['userId', 'levelId'])` | `allow.ownerDefinedIn('userId').identityClaim('sub').to(['read'])` | `bestStars`, `bestScore`, `attempts` (escritura solo desde `submit-deploy`) |
 | `LeaderboardEntry` | `identifier(['levelId', 'userId'])` + GSI `listLeaderboardByScore` (`levelId`, sort `score`) | `allow.authenticated().to(['read'])` | Rankings por nivel y `levelId = "global"` (escritura solo desde `submit-deploy`) |
 | `GeneratedLevel` | `identifier(['cacheKey'])` | `allow.authenticated().to(['read'])` | Caché de niveles generados (`LevelPublic`, **sin `answer`**) |
+| `CoopRoom` | `identifier(['code'])` | `allow.authenticated()` | Estado durable de sala Co-op (anfitrión, hasta 4 miembros, nivel, colocaciones, pistas compartidas) |
 
-### Custom types y mutaciones AppSync
+### Custom types, mutaciones y suscripciones AppSync
 - `DeployResult`: `{ stars: integer, score: integer, correct: integer, total: integer, wrongSlotIds: string[], isNewBest: boolean }`
-- `submitDeploy(levelId: string, placementsJson: string, elapsedSec: integer, failedDeploys: integer): DeployResult` → `allow.authenticated()`, handler `submit-deploy`.
+- `RoomEvent`: `{ roomCode: string, senderId: string, kind: string, payloadJson: string, sentAt: string }`
+- `submitDeploy(levelId: string, placementsJson: string, elapsedSec: integer, failedDeploys: integer, roomCode?: string): DeployResult` → `allow.authenticated()`, handler `submit-deploy` (con `coopRoomTable.grantReadData(submitFn)` para validar y premiar salas Co-op).
 - `generateLevel(topic: string, difficulty: integer, seed: integer): string` (JSON de `LevelPublic`) → `allow.authenticated()`, handler `generate-level`.
+- `publishRoomEvent(roomCode, senderId, kind, payloadJson, sentAt): RoomEvent` → `APPSYNC_JS 1.0.0` sobre `NONE_DS` (`amplify/data/resolvers/publish-room-event.js`), `allow.authenticated()`.
+- `onRoomEvent(roomCode: string): RoomEvent` → suscripción `.for(a.ref('publishRoomEvent'))` con `extensions.setSubscriptionFilter(...)` en `amplify/data/resolvers/on-room-event.js`, `allow.authenticated()`.
 
 ---
 

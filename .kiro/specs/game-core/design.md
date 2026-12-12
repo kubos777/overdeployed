@@ -49,6 +49,14 @@ El módulo `src/game/events.ts` exporta el mapa de tipos `GameEventMap`, la clas
 | `SLOTS_UPDATED` | `{ filled: number; total: number }` | Se colocó o removió una tarjeta |
 | `HINT_COLLECTED` | `{ hintId: string }` | El jugador recogió un orbe de pista |
 
+### Eventos React ↔ Phaser Co-op (`coop-multiplayer`)
+
+| Evento | Payload | Dirección |
+|--------|---------|-----------|
+| `COOP_LOCAL_EVENT` | `{ event: CoopEvent }` | Phaser → React |
+| `COOP_REMOTE_EVENT` | `{ senderId: string; event: CoopEvent }` | React → Phaser |
+| `COOP_MEMBERS_UPDATED` | `{ members: CoopMember[]; localUserId: string }` | React → Phaser |
+
 ```typescript
 export interface DeployResultPayload {
   stars: number
@@ -56,30 +64,22 @@ export interface DeployResultPayload {
   wrongSlotIds: string[]
   correct: number
   total: number
+  isNewBest?: boolean
 }
 ```
 
 ---
 
-## 3. Cómo se pintan slots y aristas desde LevelPublic
+## 3. Cómo se pintan slots, tarjetas y aristas sin solapamientos
 
-El área del diagrama ocupa el rectángulo central del canvas: `{ x: 240, y: 80, w: 480, h: 400 }`.
-
-### Slots
-- Coordenadas normalizadas `(slot.x, slot.y)` ∈ [0,1] × [0,1].
-- Píxeles: `px = diagramArea.x + slot.x * diagramArea.w`, `py = diagramArea.y + slot.y * diagramArea.h`.
-- Renderizado: círculo radio 32, relleno `0x2a2a4a`, borde `0x6060ff`. Texto del `role` debajo del círculo.
-- Estado interno: `{ slotId, px, py, cardId: string | null }`.
-
-### Aristas
-- Líneas entre los centros de los slots conectados.
-- Etiqueta opcional en el punto medio `((x1+x2)/2, (y1+y2)/2)`.
-
-### Tarjetas
-- Dispersadas en el margen izquierdo (`x ∈ [20, 200]`) o derecho (`x ∈ [760, 940]`), `y ∈ [60, 580]`.
-- Renderizado: rectángulo redondeado 80×40. Color determinista a partir de un hash del `serviceId`.
-- Texto: `serviceId` truncado a 10 caracteres (fallback por falta de ícono SVG).
-- Estado interno: `{ cardId, serviceId, x, y, heldBy: string | null, placedIn: string | null }`.
+- **Canvas y nitidez (`src/game/config.ts`):** `1440×820` con `pixelArt: false, antialias: true, roundPixels: true`. Texturas pixel-art (`textures.ts` y sprites `char-{cody,kiro,gopher,ferris}-{0,1}`) usan `FilterMode.NEAREST` selectivo; los SVGs de AWS (64×64) y textos `Space Grotesk` (`resolution: 2`) se renderizan nítidos.
+- **Motor determinístico anti-solapamiento (`src/game/layout-engine.ts`):**
+  - `WORLD = { width: 1440, height: 820 }`
+  - `LEFT_BAY = { x: 18, y: 74, w: 236, h: 668 }`, `RIGHT_BAY = { x: 1186, y: 74, w: 236, h: 668 }`
+  - `DIAGRAM = { x: 274, y: 88, w: 892, h: 556 }`, `PAD_POS = { x: 720, y: 726 }`
+  - Separación iterativa AABB de sockets (`SOCKET_SIZE = { w: 74, h: 60 }`), colocación adaptativa de `roleRect` (arriba o abajo del socket según colisiones), rutas PCB ortogonales desde los bordes del socket y ubicación libre de etiquetas de aristas sin encimarse con ningún elemento.
+- **Sockets hardware AWS:** Chasis biselado con 4 escuadras, bahía interior hundida, badge `N-01`..`N-11`, LED de estado, marca `+` vacía o ficha AWS centrada al ocuparse.
+- **Tarjetas en almacén:** Una columna ancha por bahía (`cardW = 208`), asegurando 0 solapamientos y legibilidad total incluso con 19 tarjetas en el nivel 10.
 
 ---
 
