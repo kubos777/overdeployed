@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  AWS Architect Quest — infraestructura complementaria
+  Nota: AWS Budgets no está soportado en SAM/CloudFormation directamente.
+  Crear la alerta de presupuesto desde la consola de AWS Budgets.
+
+Parameters:
+  SubmitDeployFunctionArn:
+    Type: String
+    Description: ARN de la Lambda submit-deploy desplegada por Amplify
+    Default: arn:aws:lambda:us-east-1:000000000000:function:submit-deploy-placeholder
+
+Resources:
+  LevelAnswersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: LevelAnswers
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: levelId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: levelId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+
+  LambdaAccessPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: LevelAnswersLambdaAccess
+      Description: Permite a submit-deploy leer la tabla LevelAnswers
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:Query
+            Resource: !GetAtt LevelAnswersTable.Arn
+
+  LambdaErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: LambdaErrorsAlarm
+      AlarmDescription: Alerta cuando las Lambdas tienen más de 5 errores en 5 minutos
+      MetricName: Errors
+      Namespace: AWS/Lambda
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  LevelAnswersTableArn:
+    Description: ARN de la tabla DynamoDB LevelAnswers
+    Value: !GetAtt LevelAnswersTable.Arn
+    Export:
+      Name: LevelAnswersTableArn
+
+  LevelAnswersTableName:
+    Description: Nombre de la tabla DynamoDB LevelAnswers
+    Value: !Ref LevelAnswersTable
+    Export:
+      Name: LevelAnswersTableName
+
+  LambdaAccessPolicyArn:
+    Description: ARN de la política IAM para acceso a LevelAnswers
+    Value: !Ref LambdaAccessPolicy
+    Export:
+      Name: LambdaAccessPolicyArn

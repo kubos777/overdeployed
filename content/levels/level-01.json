@@ -1,0 +1,46 @@
+{
+  "id": "level-01",
+  "order": 1,
+  "topic": "Proyectos, equipo y control de gastos",
+  "title": "El proyecto del equipo",
+  "story": "Tu equipo arranca un proyecto en AWS. Organiza las cuentas, da acceso al equipo y evita sorpresas en la factura.",
+  "difficulty": 1,
+  "parTimeSec": 90,
+  "slots": [
+    { "id": "s1", "role": "Agrupar y gobernar las cuentas", "x": 0.5, "y": 0.28 },
+    { "id": "s2", "role": "Acceso único del equipo (SSO)", "x": 0.22, "y": 0.55 },
+    { "id": "s3", "role": "Límite de gasto con alerta", "x": 0.78, "y": 0.55 },
+    { "id": "s4", "role": "Analizar el gasto por servicio", "x": 0.45, "y": 0.8 },
+    { "id": "s5", "role": "Avisar al equipo", "x": 0.85, "y": 0.82 }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2", "label": "da acceso" },
+    { "from": "s1", "to": "s3", "label": "controla gasto" },
+    { "from": "s1", "to": "s4", "label": "analiza" },
+    { "from": "s3", "to": "s5", "label": "dispara alerta" }
+  ],
+  "cards": [
+    { "cardId": "c-organizations", "serviceId": "organizations" },
+    { "cardId": "c-iam-identity-center", "serviceId": "iam-identity-center" },
+    { "cardId": "c-budgets", "serviceId": "budgets" },
+    { "cardId": "c-cost-explorer", "serviceId": "cost-explorer" },
+    { "cardId": "c-sns", "serviceId": "sns" },
+    { "cardId": "c-cloudwatch", "serviceId": "cloudwatch" },
+    { "cardId": "c-iam", "serviceId": "iam" },
+    { "cardId": "c-secrets-manager", "serviceId": "secrets-manager" }
+  ],
+  "answer": {
+    "s1": "c-organizations",
+    "s2": "c-iam-identity-center",
+    "s3": "c-budgets",
+    "s4": "c-cost-explorer",
+    "s5": "c-sns"
+  },
+  "hints": [
+    { "id": "h-01-organizations", "serviceId": "organizations", "text": "Piensa en una 'cuenta madre' que agrupa y aplica políticas a muchas cuentas." },
+    { "id": "h-01-identity-center", "serviceId": "iam-identity-center", "text": "Un solo inicio de sesión para todo el equipo, en todas las cuentas." },
+    { "id": "h-01-budgets", "serviceId": "budgets", "text": "Defines un tope y AWS te avisa antes de que lo rebases." },
+    { "id": "h-01-cost-explorer", "serviceId": "cost-explorer", "text": "Gráficas del gasto histórico, filtrables por servicio o etiqueta." },
+    { "id": "h-01-sns", "serviceId": "sns", "text": "Publica un mensaje y llega por correo o SMS a todos los suscritos." }
+  ]
+}
