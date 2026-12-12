@@ -62,10 +62,15 @@ backend.generateLevel.addEnvironment('GENERATED_LEVEL_TABLE', generatedLevelTabl
 
 const bedrockModelId = (process.env.BEDROCK_MODEL_ID ?? '').trim()
 if (bedrockModelId) {
+  const baseModelId = bedrockModelId.replace(/^(us|eu|ap)\./, '')
+  const resources = [`arn:aws:bedrock:*::foundation-model/${baseModelId}`]
+  if (bedrockModelId !== baseModelId) {
+    resources.push(`arn:aws:bedrock:*:*:inference-profile/${bedrockModelId}`)
+  }
   generateFn.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel'],
-      resources: [`arn:aws:bedrock:*::foundation-model/${bedrockModelId}`],
+      resources,
     }),
   )
 }
