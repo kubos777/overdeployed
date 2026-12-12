@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, type LevelPublic, type Service } from '../../shared/level-spec'
 import { loadServiceCatalog, resolveIcon } from '../data/services'
+import { gameAudio } from '../game/audio'
 
 export interface UnlockedHintRecord {
   id: string
@@ -173,6 +174,8 @@ export function GrimorioPanel({
                       style={{
                         display: 'flex',
                         justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
                         fontSize: 11,
                         color: 'var(--gold)',
                         marginBottom: 4,
@@ -181,7 +184,18 @@ export function GrimorioPanel({
                       <span>
                         <strong>{svc?.name ?? item.serviceId}</strong> · {svc?.category ?? 'aws'}
                       </span>
-                      <span style={{ color: 'var(--ink-muted)' }}>{item.levelTitle}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--ink-muted)' }}>
+                        <span>{item.levelTitle}</span>
+                        <button
+                          type="button"
+                          className="retro-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          title="Reproducir sonido 8-bit de esta pista"
+                          onClick={() => gameAudio.playHintForService(item.serviceId, svc?.category)}
+                        >
+                          🔊
+                        </button>
+                      </span>
                     </div>
                     <div style={{ fontSize: 13, color: 'var(--ink-cream)' }}>{item.text}</div>
                   </div>

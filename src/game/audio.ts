@@ -179,6 +179,154 @@ class RetroAudioEngine {
     this.playSequence([{ freq: 880, duration: 0.05, type: 'square', gain: 0.05 }])
   }
 
+  playHintForService(serviceId: string, category = 'computo'): void {
+    // Deterministic 32-bit FNV-1a hash so every AWS service has a unique 8-bit motif.
+    let hash = 2166136261
+    for (let i = 0; i < serviceId.length; i++) {
+      hash ^= serviceId.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    const u = hash >>> 0
+
+    const categoryBaseFreq: Record<string, number> = {
+      gestion: 392.0,
+      seguridad: 329.63,
+      costos: 440.0,
+      integracion: 523.25,
+      ia: 698.46,
+      computo: 493.88,
+      almacenamiento: 349.23,
+      'base-de-datos': 293.66,
+      redes: 587.33,
+      frontend: 659.25,
+      operaciones: 554.37,
+    }
+    const categoryWave: Record<string, OscillatorKind> = {
+      gestion: 'triangle',
+      seguridad: 'square',
+      costos: 'triangle',
+      integracion: 'square',
+      ia: 'triangle',
+      computo: 'square',
+      almacenamiento: 'triangle',
+      'base-de-datos': 'sawtooth',
+      redes: 'square',
+      frontend: 'square',
+      operaciones: 'triangle',
+    }
+
+    const base = categoryBaseFreq[category] ?? 440
+    const wave = categoryWave[category] ?? 'square'
+    const pentatonic = [1, 1.125, 1.25, 1.5, 1.667, 2.0, 2.25]
+    const n1 = pentatonic[u % pentatonic.length]!
+    const n2 = pentatonic[(u >>> 4) % pentatonic.length]!
+    const n3 = pentatonic[(u >>> 8) % pentatonic.length]!
+    const n4 = pentatonic[((u >>> 12) % 4) + 3]!
+    const speed = 0.055 + ((u >>> 16) % 3) * 0.012
+
+    this.playSequence([
+      { freq: base * n1, duration: 0.07, type: wave, gain: 0.075 },
+      { freq: base * n2, duration: 0.07, type: wave, gain: 0.075, delay: speed },
+      { freq: base * n3, duration: 0.08, type: wave, gain: 0.08, delay: speed * 2 },
+      { freq: base * n4, duration: 0.16, type: 'triangle', gain: 0.09, delay: speed * 3 },
+    ])
+  }
+
+  playEmptyHandWarn(): void {
+    this.playSequence([
+      { freq: 240, duration: 0.08, type: 'sawtooth', gain: 0.07 },
+      { freq: 180, duration: 0.14, type: 'square', gain: 0.06, delay: 0.08 },
+    ])
+  }
+
+  playPlaceHoldTick(progress: number): void {
+    const p = Math.max(0, Math.min(1, progress))
+    const freq = 340 + p * 480
+    this.playSequence([{ freq, duration: 0.045, type: 'square', gain: 0.045 }])
+  }
+
+  playPlaceSlot(category = 'computo'): void {
+    const categoryAccent: Record<string, number> = {
+      gestion: 587.33,
+      seguridad: 493.88,
+      costos: 659.25,
+      integracion: 783.99,
+      ia: 1046.5,
+      computo: 739.99,
+      almacenamiento: 523.25,
+      'base-de-datos': 440.0,
+      redes: 880.0,
+      frontend: 987.77,
+      operaciones: 830.61,
+    }
+    const accent = categoryAccent[category] ?? 659.25
+    this.playSequence([
+      { freq: 220, duration: 0.05, type: 'triangle', gain: 0.09 },
+      { freq: accent * 0.75, duration: 0.07, type: 'square', gain: 0.075, delay: 0.03 },
+      { freq: accent, duration: 0.14, type: 'square', gain: 0.085, delay: 0.09 },
+    ])
+  }
+
+  playSlotSwap(): void {
+    this.playSequence([
+      { freq: 523.25, duration: 0.05, type: 'square', gain: 0.07 },
+      { freq: 392.0, duration: 0.05, type: 'triangle', gain: 0.07, delay: 0.045 },
+      { freq: 659.25, duration: 0.09, type: 'square', gain: 0.075, delay: 0.09 },
+    ])
+  }
+
+  playUnplace(): void {
+    this.playSequence([
+      { freq: 587.33, duration: 0.05, type: 'square', gain: 0.065 },
+      { freq: 440.0, duration: 0.07, type: 'triangle', gain: 0.065, delay: 0.045 },
+    ])
+  }
+
+  playDeployChargeTick(progress: number): void {
+    const p = Math.max(0, Math.min(1, progress))
+    const freq = 220 + p * 740
+    this.playSequence([
+      { freq, duration: 0.06, type: 'sawtooth', gain: 0.055 },
+      { freq: freq * 1.5, duration: 0.04, type: 'square', gain: 0.035, delay: 0.015 },
+    ])
+  }
+
+  playDeployTrigger(): void {
+    this.playSequence([
+      { freq: 523.25, duration: 0.06, type: 'square', gain: 0.085 },
+      { freq: 659.25, duration: 0.06, type: 'square', gain: 0.085, delay: 0.055 },
+      { freq: 783.99, duration: 0.07, type: 'square', gain: 0.09, delay: 0.11 },
+      { freq: 1046.5, duration: 0.14, type: 'square', gain: 0.095, delay: 0.17 },
+    ])
+  }
+
+  playCutsceneIntro(): void {
+    this.playSequence([
+      { freq: 330, duration: 0.055, type: 'square', gain: 0.07 },
+      { freq: 494, duration: 0.055, type: 'square', gain: 0.07, delay: 0.05 },
+      { freq: 659, duration: 0.055, type: 'square', gain: 0.075, delay: 0.1 },
+      { freq: 988, duration: 0.08, type: 'square', gain: 0.08, delay: 0.15 },
+      { freq: 784, duration: 0.12, type: 'triangle', gain: 0.075, delay: 0.23 },
+      { freq: 1046.5, duration: 0.18, type: 'square', gain: 0.085, delay: 0.34 },
+    ])
+  }
+
+  playDialogueBlip(step = 0): void {
+    const freq = 660 + (step % 4) * 55
+    this.playSequence([{ freq, duration: 0.025, type: 'square', gain: 0.03 }])
+  }
+
+  playMenuMove(): void {
+    this.playSequence([{ freq: 740, duration: 0.035, type: 'square', gain: 0.05 }])
+  }
+
+  playMenuSelect(): void {
+    this.playSequence([
+      { freq: 659.25, duration: 0.05, type: 'square', gain: 0.075 },
+      { freq: 987.77, duration: 0.1, type: 'square', gain: 0.08, delay: 0.05 },
+    ])
+  }
+
   isMuted(): boolean {
     return this.muted
   }

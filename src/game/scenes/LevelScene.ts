@@ -23,6 +23,7 @@ interface CardState {
   cardId: string
   serviceId: string
   serviceName: string
+  category: string
   categoryColor: number
   x: number
   y: number
@@ -97,7 +98,9 @@ export class LevelScene extends Phaser.Scene {
   private heldCard: CardState | null = null
   private placements: Record<string, string> = {}
   private placeProgress = 0
+  private placeSoundTimer = 0
   private deployProgress = 0
+  private deploySoundTimer = 0
   private isDeploying = false
   private inputPaused = false
   private timeExpiredEmitted = false
@@ -574,6 +577,7 @@ export class LevelScene extends Phaser.Scene {
         cardId: card.cardId,
         serviceId: card.serviceId,
         serviceName,
+        category: service?.category ?? 'computo',
         categoryColor,
         x,
         y,
@@ -821,34 +825,50 @@ export class LevelScene extends Phaser.Scene {
         const placedCard = this.cardStates.find((c) => c.cardId === nearSlot.cardId)
         if (placedCard) {
           this.unplaceCardFromSlot(placedCard, nearSlot)
-          this.pickUpCard(placedCard)
+          gameAudio.playUnplace()
+          this.pickUpCard(placedCard, true)
         }
       }
     } else if (!nearDeploy && nearSlot) {
       if (eIsDown) {
         this.placeProgress += delta / 1000
+        this.placeSoundTimer += delta / 1000
+        if (eJustPressed || this.placeSoundTimer >= 0.15) {
+          this.placeSoundTimer = 0
+          gameAudio.playPlaceHoldTick(this.placeProgress / PLACE_HOLD_TIME)
+        }
         if (this.placeProgress >= PLACE_HOLD_TIME) {
           this.placeCardInSlot(this.heldCard, nearSlot)
           this.heldCard = null
           this.placeProgress = 0
+          this.placeSoundTimer = 0
         }
       } else {
         this.placeProgress = 0
+        this.placeSoundTimer = 0
       }
     } else {
       this.placeProgress = 0
+      this.placeSoundTimer = 0
     }
 
     if (nearDeploy && !this.isDeploying) {
       if (eIsDown) {
         this.deployProgress += delta / 1000
+        this.deploySoundTimer += delta / 1000
+        if (eJustPressed || this.deploySoundTimer >= 0.16) {
+          this.deploySoundTimer = 0
+          gameAudio.playDeployChargeTick(this.deployProgress / DEPLOY_HOLD_TIME)
+        }
         this.rocketFlame.setVisible(true)
         this.rocketSprite.x = PAD_POS.x + (Math.random() - 0.5) * 3
 
         if (this.deployProgress >= DEPLOY_HOLD_TIME) {
           this.isDeploying = true
           this.deployProgress = 0
+          this.deploySoundTimer = 0
           this.rocketSprite.x = PAD_POS.x
+          gameAudio.playDeployTrigger()
           const snapshot = { ...this.placements }
           const elapsedSec = Math.floor(this.elapsed)
           this.triggerRocketLiftoff(() => {
@@ -861,11 +881,13 @@ export class LevelScene extends Phaser.Scene {
         }
       } else {
         this.deployProgress = 0
+        this.deploySoundTimer = 0
         this.rocketSprite.x = PAD_POS.x
         this.rocketFlame.setVisible(false)
       }
     } else if (!nearDeploy && !this.isDeploying) {
       this.deployProgress = 0
+      this.deploySoundTimer = 0
       this.rocketSprite.x = PAD_POS.x
       this.rocketFlame.setVisible(false)
     }
@@ -924,13 +946,16 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.emit('ACTION_PROMPT', { text })
   }
 
-  private pickUpCard(card: CardState): void {
+  private pickUpCard(card: CardState, silent = false): void {
     this.heldCard = card
     this.placeProgress = 0
+    this.placeSoundTimer = 0
     card.container.setVisible(true)
     card.container.setDepth(70)
     card.container.setScale(0.92)
-    gameAudio.playPickup()
+    if (!silent) {
+      gameAudio.playPickup()
+    }
   }
 
   private unplaceCardFromSlot(card: CardState, slot: SlotState): void {
@@ -957,7 +982,8 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private placeCardInSlot(card: CardState, slot: SlotState): void {
-    if (slot.cardId !== null) {
+    const wasSwap = slot.cardId !== null
+    if (wasSwap) {
       const existing = this.cardStates.find((c) => c.cardId === slot.cardId)
       if (existing) {
         const dropX = Phaser.Math.Clamp(slot.px + 68, 68, 1212)
@@ -993,7 +1019,11 @@ export class LevelScene extends Phaser.Scene {
       .setDepth(22)
 
     this.placements[slot.slotId] = card.cardId
-    gameAudio.playPlace()
+    if (wasSwap) {
+      gameAudio.playSlotSwap()
+    } else {
+      gameAudio.playPlaceSlot(card.category)
+    }
     this.spawnSparkles(slot.px, slot.py, card.categoryColor)
 
     gameEvents.emit('SLOTS_UPDATED', {

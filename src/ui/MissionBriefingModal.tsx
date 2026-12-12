@@ -1,7 +1,9 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import type { LevelPublic } from '../../shared/level-spec'
 import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { getMissionBriefing } from '../data/mission-stories'
+import { gameAudio } from '../game/audio'
+import { MissionCutsceneCanvas } from './MissionCutsceneCanvas'
 
 interface MissionBriefingModalProps {
   level: LevelPublic
@@ -11,7 +13,7 @@ interface MissionBriefingModalProps {
   onStart: () => void
 }
 
-const VALID_SKINS = new Set(['cody', 'kiro', 'gopher', 'ferris'])
+type MenuOption = 'next' | 'controls' | 'skip'
 
 export function MissionBriefingModal({
   level,
@@ -20,157 +22,367 @@ export function MissionBriefingModal({
   playerColor,
   onStart,
 }: MissionBriefingModalProps): React.ReactElement {
-  const briefing = getMissionBriefing(level)
+  const briefing = useMemo(() => getMissionBriefing(level), [level])
   const limitSec = timeLimitFor(level.parTimeSec)
   const mm = String(Math.floor(limitSec / 60)).padStart(2, '0')
   const ss = String(limitSec % 60).padStart(2, '0')
-  const avatarSkin = VALID_SKINS.has(playerSkin) ? playerSkin : 'cody'
+
+  const slides = useMemo(() => {
+    const items = briefing.paragraphs.map((text, idx) => ({
+      tag: idx === 0 ? 'ALERTA EN ÓRBITA' : 'INFORME TÁCTICO',
+      text,
+    }))
+    items.push({
+      tag: 'OBJETIVO DEL PLANO',
+      text: `${briefing.objective} (${level.slots.length} nodos · ${mm}:${ss} límite · ${MAX_DEPLOY_ATTEMPTS} cohetes).`,
+    })
+    return items
+  }, [briefing.objective, briefing.paragraphs, level.slots.length, mm, ss])
+
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [typedLen, setTypedLen] = useState(0)
+  const [showControls, setShowControls] = useState(false)
+  const [selectedMenu, setSelectedMenu] = useState<MenuOption>('next')
+
+  const activeSlide = slides[slideIndex] ?? slides[0]!
+  const isFinishedTyping = showControls || typedLen >= activeSlide.text.length
+  const isLastSlide = slideIndex >= slides.length - 1
 
   useEffect(() => {
+    setSlideIndex(0)
+    setTypedLen(0)
+    setShowControls(false)
+    setSelectedMenu('next')
+    gameAudio.playCutsceneIntro()
+  }, [level.id])
+
+  useEffect(() => {
+    if (showControls) return
+    if (typedLen >= activeSlide.text.length) return
+
+    const timer = window.setTimeout(() => {
+      const nextLen = typedLen + 1
+      setTypedLen(nextLen)
+      if (nextLen % 3 === 1 && activeSlide.text[nextLen - 1] !== ' ') {
+        gameAudio.playDialogueBlip(nextLen)
+      }
+    }, 20)
+
+    return () => window.clearTimeout(timer)
+  }, [activeSlide.text, showControls, typedLen])
+
+  const advanceOrStart = () => {
+    if (showControls) {
+      gameAudio.playMenuSelect()
+      setShowControls(false)
+      return
+    }
+    if (!isFinishedTyping) {
+      setTypedLen(activeSlide.text.length)
+      return
+    }
+    if (!isLastSlide) {
+      gameAudio.playMenuSelect()
+      setSlideIndex((prev) => prev + 1)
+      setTypedLen(0)
+      return
+    }
+    gameAudio.playMenuSelect()
+    onStart()
+  }
+
+  const skipMissionIntro = () => {
+    gameAudio.playMenuSelect()
+    onStart()
+  }
+
+  useEffect(() => {
+    const order: MenuOption[] = ['next', 'controls', 'skip']
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Enter' || ev.key === 'Escape') {
+      if (ev.key === 'Escape') {
         ev.preventDefault()
-        onStart()
+        skipMissionIntro()
+        return
+      }
+      if (ev.key === 'ArrowDown' || ev.key === 's' || ev.key === 'S') {
+        ev.preventDefault()
+        gameAudio.playMenuMove()
+        setSelectedMenu((prev) => order[(order.indexOf(prev) + 1) % order.length]!)
+        return
+      }
+      if (ev.key === 'ArrowUp' || ev.key === 'w' || ev.key === 'W') {
+        ev.preventDefault()
+        gameAudio.playMenuMove()
+        setSelectedMenu((prev) => order[(order.indexOf(prev) - 1 + order.length) % order.length]!)
+        return
+      }
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault()
+        if (selectedMenu === 'next') {
+          advanceOrStart()
+        } else if (selectedMenu === 'controls') {
+          gameAudio.playMenuSelect()
+          setShowControls((prev) => !prev)
+        } else {
+          skipMissionIntro()
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onStart])
+  })
 
   return (
-    <div className="retro-modal-backdrop">
-      <div className="retro-modal" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="hazard-bar" />
-        <div style={{ padding: 24 }}>
-          {/* Encabezado de transmisión */}
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 55,
+        background: 'rgba(6, 4, 14, 0.92)',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 16,
+      }}
+    >
+      <div
+        className="retro-modal"
+        style={{
+          width: 'min(820px, 96vw)',
+          background: 'var(--bg-deck)',
+          borderColor: 'var(--gold)',
+          padding: 0,
+          overflow: 'hidden',
+          boxShadow: '0 10px 0 var(--border-dark), 0 0 40px rgba(255, 209, 102, 0.2)',
+        }}
+      >
+        {/* Top caution header */}
+        <div
+          style={{
+            background:
+              'repeating-linear-gradient(-45deg, var(--gold) 0 10px, var(--border-dark) 10px 20px)',
+            height: 9,
+          }}
+        />
+
+        <div style={{ padding: '16px 20px 18px', display: 'grid', gap: 12 }}>
+          {/* Mission title & countdown paused badge */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: 12,
-              marginBottom: 14,
+              gap: 10,
               flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 8,
-                  background: 'var(--bg-void)',
-                  border: `3px solid ${playerColor}`,
-                  display: 'grid',
-                  placeItems: 'center',
-                }}
-              >
-                <img src={`/sprites/${avatarSkin}-0.png`} alt={avatarSkin} width={36} height={36} className="pixelated" />
+            <div>
+              <div className="arcade-font" style={{ fontSize: 10, color: 'var(--mint)' }}>
+                {briefing.codename} · {level.topic}
               </div>
-              <div>
-                <div className="arcade-font" style={{ fontSize: 10, color: 'var(--mint)' }}>
-                  {briefing.codename}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 4 }}>
-                  Piloto: <strong style={{ color: 'var(--ink-cream)' }}>{playerNickname}</strong> · {level.topic}
-                </div>
-              </div>
+              <h2 style={{ margin: '4px 0 0', fontSize: 17, color: 'var(--gold)' }}>{briefing.headline}</h2>
             </div>
 
-            <span
+            <div
               className="arcade-font"
               style={{
-                fontSize: 10,
                 padding: '6px 10px',
                 borderRadius: 6,
                 background: 'var(--bg-void)',
-                border: '2px solid var(--gold)',
-                color: 'var(--gold)',
+                border: '2px solid var(--mint)',
+                fontSize: 9,
+                color: 'var(--mint)',
               }}
             >
-              {level.order === 99 ? 'RETO IA' : `SECTOR ${String(level.order).padStart(2, '0')}`}
-            </span>
+              ⏱ {mm}:{ss} PAUSADO
+            </div>
           </div>
 
-          {/* Título de historia */}
-          <h2 style={{ margin: '0 0 12px', fontSize: 20, color: 'var(--gold)', lineHeight: 1.3 }}>
-            {briefing.headline}
-          </h2>
+          {/* 8-bit Pokémon GBC + Snow Bros animated scene */}
+          <MissionCutsceneCanvas
+            level={level}
+            playerNickname={playerNickname}
+            playerSkin={playerSkin}
+            playerColor={playerColor}
+          />
 
-          {/* Narrativa de la misión */}
+          {/* Bottom Pokémon GBC double-bordered split: Dialogue Box (left) + Menu (right) */}
           <div
             style={{
-              background: 'var(--bg-void)',
-              border: '2px solid var(--border-plum)',
-              borderRadius: 8,
-              padding: '14px 16px',
-              marginBottom: 14,
-              display: 'flex',
-              flexDirection: 'column',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) 196px',
               gap: 10,
+              alignItems: 'stretch',
             }}
           >
-            {briefing.paragraphs.map((p, idx) => (
-              <p key={idx} style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--ink-cream)' }}>
-                {p}
-              </p>
-            ))}
-          </div>
+            {/* Left dialogue box */}
+            <div
+              onClick={advanceOrStart}
+              role="button"
+              tabIndex={0}
+              style={{
+                background: '#0e0b1a',
+                border: '4px solid #f7f0e1',
+                boxShadow: 'inset 0 0 0 3px #090612, 0 5px 0 #090612',
+                borderRadius: 6,
+                padding: '12px 14px',
+                minHeight: 112,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                position: 'relative',
+              }}
+            >
+              {showControls ? (
+                <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--ink-cream)' }}>
+                  <div className="arcade-font" style={{ fontSize: 9, color: 'var(--gold)', marginBottom: 6 }}>
+                    MANUAL DE CAMPO
+                  </div>
+                  <div>
+                    <strong>WASD / Flechas</strong> moverse · <strong>[E]</strong> recoger/retirar tarjeta ·{' '}
+                    <strong>mantén [E]</strong> 0.6s en nodo para colocar · <strong>[Q]</strong> soltar.
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    Toca un <strong>orbe dorado con tarjeta en mano</strong> para su pista sonora ·{' '}
+                    <strong>[G]</strong> Bitácora · <strong>[F]</strong> Pantalla completa ·{' '}
+                    <strong>mantén [E]</strong> 1s en <strong>DEPLOY</strong>.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span className="arcade-font" style={{ fontSize: 9, color: 'var(--mint)' }}>
+                        {activeSlide.tag}
+                      </span>
+                      <span style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
+                        {slideIndex + 1}/{slides.length}
+                      </span>
+                    </div>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 13.5,
+                        lineHeight: 1.55,
+                        color: 'var(--ink-cream)',
+                      }}
+                    >
+                      {activeSlide.text.slice(0, typedLen)}
+                    </p>
+                  </div>
 
-          {/* Objetivo + parámetros */}
-          <div
-            style={{
-              background: 'var(--bg-blueprint)',
-              border: '2px solid var(--mint)',
-              borderRadius: 8,
-              padding: '12px 14px',
-              marginBottom: 14,
-            }}
-          >
-            <div className="arcade-font" style={{ fontSize: 10, color: 'var(--mint)', marginBottom: 6 }}>
-              OBJETIVO DEL PLANO
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                    <span style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
+                      Clic o [Enter] para continuar
+                    </span>
+                    {isFinishedTyping && (
+                      <span
+                        className="arcade-font"
+                        style={{
+                          fontSize: 11,
+                          color: 'var(--gold)',
+                          animation: 'gbcBlink 0.7s steps(2, start) infinite',
+                        }}
+                      >
+                        ▼
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
-            <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginBottom: 10 }}>{briefing.objective}</div>
-            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--gold)' }}>
-              <span>🧩 {level.slots.length} nodos</span>
-              <span>⏱ {mm}:{ss} tiempo límite (pausado hasta iniciar)</span>
-              <span>🚀 {MAX_DEPLOY_ATTEMPTS} cohetes disponibles</span>
+
+            {/* Right GBC Menu Box */}
+            <div
+              style={{
+                background: '#0e0b1a',
+                border: '4px solid #f7f0e1',
+                boxShadow: 'inset 0 0 0 3px #090612, 0 5px 0 #090612',
+                borderRadius: 6,
+                padding: '10px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              {(
+                [
+                  {
+                    id: 'next',
+                    label: showControls ? 'VOLVER' : isLastSlide ? '¡DESPEGAR!' : 'SIGUIENTE',
+                    accent: isLastSlide && !showControls ? 'var(--amber)' : 'var(--gold)',
+                    action: advanceOrStart,
+                  },
+                  {
+                    id: 'controls',
+                    label: showControls ? 'HISTORIA' : 'CONTROLES',
+                    accent: 'var(--ink-cream)',
+                    action: () => {
+                      gameAudio.playMenuSelect()
+                      setShowControls((prev) => !prev)
+                    },
+                  },
+                  {
+                    id: 'skip',
+                    label: 'OMITIR',
+                    accent: 'var(--ink-muted)',
+                    action: skipMissionIntro,
+                  },
+                ] as const
+              ).map((item) => {
+                const active = selectedMenu === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => {
+                      if (selectedMenu !== item.id) {
+                        gameAudio.playMenuMove()
+                        setSelectedMenu(item.id)
+                      }
+                    }}
+                    onClick={item.action}
+                    className="arcade-font"
+                    style={{
+                      background: active ? 'rgba(255, 209, 102, 0.14)' : 'transparent',
+                      border: active ? '2px solid var(--gold)' : '2px solid transparent',
+                      borderRadius: 4,
+                      padding: '7px 8px',
+                      color: item.accent,
+                      fontSize: 10,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                    }}
+                  >
+                    <span style={{ width: 10, display: 'inline-block', color: 'var(--amber)' }}>
+                      {active ? '▶' : ' '}
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                )
+              })}
             </div>
-          </div>
-
-          {/* Instrucciones compactas */}
-          <div
-            style={{
-              background: 'var(--bg-deck)',
-              border: '2px solid var(--border-plum)',
-              borderRadius: 8,
-              padding: '10px 14px',
-              marginBottom: 18,
-              fontSize: 12,
-              color: 'var(--ink-muted)',
-              lineHeight: 1.7,
-            }}
-          >
-            <strong style={{ color: 'var(--ink-cream)' }}>Controles rápidos:</strong>{' '}
-            <span className="retro-kbd">WASD</span> / Flechas moverse ·{' '}
-            <span className="retro-kbd">E</span> recoger/retirar tarjeta · mantén{' '}
-            <span className="retro-kbd">E</span> 0.6 s en un nodo para colocar ·{' '}
-            <span className="retro-kbd">Q</span> soltar · toca un <strong>orbe dorado con tarjeta en mano</strong> para
-            recibir su pista · <span className="retro-kbd">G</span> Pistas · <span className="retro-kbd">F</span> Pantalla
-            completa · mantén <span className="retro-kbd">E</span> 1 s en <strong>DEPLOY</strong>.
-          </div>
-
-          {/* Acciones */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <button type="button" className="retro-btn" onClick={onStart}>
-              Omitir [Esc]
-            </button>
-            <button type="button" className="retro-btn retro-btn-primary" onClick={onStart}>
-              ¡INICIAR MISIÓN! ▶ [Enter]
-            </button>
           </div>
         </div>
       </div>
+
+      <style>{`
+        @keyframes gbcBlink {
+          0%, 49% { opacity: 1; }
+          50%, 100% { opacity: 0.15; }
+        }
+      `}</style>
     </div>
   )
 }

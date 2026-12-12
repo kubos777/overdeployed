@@ -109,7 +109,7 @@ export class HintOrbManager {
         if (!heldServiceId) {
           if (this.warnCooldownMs <= 0) {
             this.warnCooldownMs = EMPTY_HAND_WARN_COOLDOWN_MS
-            gameAudio.playDrop()
+            gameAudio.playEmptyHandWarn()
             this.showBubble(
               '⚠ No llevas ninguna tarjeta. Agarra un servicio [E] y toca un orbe para recibir su pista.',
               0xff6b2b,
@@ -174,7 +174,8 @@ export class HintOrbManager {
     const y = orb.sprite.y
 
     this.destroyOrb(index)
-    gameAudio.playOrb()
+    const svc = this.catalog.get(heldServiceId)
+    gameAudio.playHintForService(heldServiceId, svc?.category)
     this.spawnBurst(x, y)
 
     const resolved = this.resolveHintForService(heldServiceId)
