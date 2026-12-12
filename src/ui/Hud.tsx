@@ -30,7 +30,7 @@ export function Hud({
   const [remaining, setRemaining] = useState(initialLimit)
   const [filled, setFilled] = useState(0)
   const [total, setTotal] = useState(0)
-  const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Agarra un cartucho [E] y toca orbes dorados para pista')
+  const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Agarra un cartucho [E] y toca orbes dorados para ver su pista')
   const [musicOn, setMusicOn] = useState(gameAudio.isMusicEnabled())
 
   useEffect(() => {
@@ -159,7 +159,7 @@ export function Hud({
             style={{ padding: '4px 9px', fontSize: 11 }}
             onClick={onOpenGrimorio}
           >
-            📖 <span className="retro-kbd">G</span> ({hintsCount})
+            📖 <span className="retro-kbd">G</span> Pistas ({hintsCount})
           </button>
           <button
             type="button"

@@ -244,7 +244,7 @@ function createAmplifyGameApi(): GameApi {
       const next = [...current, hintId]
       const { errors: updateErrors } = await client.models.PlayerProfile.update({ userId, hintsUnlocked: next })
       if (updateErrors?.length) {
-        throw new Error(updateErrors[0]?.message ?? 'Error al guardar pista en Grimorio')
+        throw new Error(updateErrors[0]?.message ?? 'Error al guardar pista en la bitácora')
       }
       return next
     },

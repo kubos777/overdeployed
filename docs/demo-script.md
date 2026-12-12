@@ -29,8 +29,9 @@
   1. **Login con Amazon Cognito** → entrar con usuario ya verificado.
   2. **Selector 8-bit (`SELECT YOUR ARCHITECT`):** mostrar a **Cody, Kiro AWS, Go Gopher y Rust Ferris** y elegir uno + color de anillo.
   3. **Carta Estelar (10 niveles):** mostrar los sectores progresivos basados en el curso de AWS.
-  4. **Nivel 1 en acción (presionar `[F]` para pantalla completa):**
-     - Recoger una tarjeta AWS con `[E]` y **tocar un orbe dorado sin tarjeta** (muestra el aviso) y luego **con tarjeta en mano** (da la pista específica de ese servicio y la guarda en el Grimorio `[G]`).
+  4. **Nivel 1 en acción:**
+     - Al entrar al **Nivel 1**, mostrar el **Briefing de Misión** con la historia y notar que el reloj no corre hasta presionar **¡Iniciar Misión!**.
+     - Presionar `[F]` para pantalla completa, recoger una tarjeta AWS con `[E]` y **tocar un orbe dorado sin tarjeta** (muestra el aviso) y luego **con tarjeta en mano** (da la pista específica de ese servicio y la guarda en **Pistas `[G]`**).
      - Colocar tarjetas en el **Mission Blueprint** (resaltar los **34 íconos oficiales de AWS** y los pulsos de datos).
      - **Hacer un Deploy intencionalmente incompleto** → mostrar el cohete explotando antes de llegar a la Luna y los nodos incorrectos en rojo (sin revelar la respuesta).
      - **Corregir y hacer Deploy perfecto (3★)** → mostrar el cohete aterrizando intacto en la Luna + bandera **OVERDEPLOYED**.

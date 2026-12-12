@@ -8,12 +8,11 @@ interface LevelMapProps {
   levels: readonly LevelPublic[]
   profile: PlayerProfileData
   progress: Record<string, LevelProgressData>
-  mode: 'amplify' | 'local'
   generatingAi: boolean
   onSelectLevel: (level: LevelPublic) => void
   onGenerateAiLevel: (topic: string, difficulty: number) => void
   onOpenLeaderboard: () => void
-  onOpenGrimorio: () => void
+  onOpenHints: () => void
   onEditCharacter: () => void
   onSignOut: () => void
 }
@@ -28,12 +27,11 @@ export function LevelMap({
   levels,
   profile,
   progress,
-  mode,
   generatingAi,
   onSelectLevel,
   onGenerateAiLevel,
   onOpenLeaderboard,
-  onOpenGrimorio,
+  onOpenHints,
   onEditCharacter,
   onSignOut,
 }: LevelMapProps): React.ReactElement {
@@ -57,234 +55,216 @@ export function LevelMap({
   return (
     <div className="retro-shell crt-scanlines">
       <div className="hazard-bar" />
-      <div style={{ padding: 22 }}>
-        {/* Cabecera de cabina orbital */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 14,
-            paddingBottom: 16,
-            borderBottom: '3px solid var(--border-plum)',
-            marginBottom: 18,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 8,
-                background: 'var(--bg-void)',
-                border: `3px solid ${profile.color}`,
-                display: 'grid',
-                placeItems: 'center',
-                boxShadow: `0 0 14px ${profile.color}55`,
-              }}
-            >
-              <img src={`/sprites/${avatarSkin}-0.png`} alt={avatarSkin} width={40} height={40} className="pixelated" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span className="arcade-font" style={{ fontSize: 15, color: 'var(--amber)' }}>
-                  OVERDEPLOYED
-                </span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '2px 8px',
-                    borderRadius: 4,
-                    background: 'var(--bg-void)',
-                    border: '2px solid var(--border-plum)',
-                    color: mode === 'amplify' ? 'var(--mint)' : 'var(--gold)',
-                  }}
-                >
-                  {mode === 'amplify' ? '☁ AWS AMPLIFY' : '🖥 LOCAL LAB'}
-                </span>
-              </div>
-              <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 4 }}>
-                Piloto: <strong>{profile.nickname}</strong> · 🏆{' '}
-                <strong style={{ color: 'var(--mint)' }}>{totalScore}</strong> pts · ⭐{' '}
-                <strong style={{ color: 'var(--gold)' }}>
-                  {totalStars}/{maxStars}
-                </strong>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="retro-btn" onClick={onOpenGrimorio}>
-              📖 Grimorio ({profile.hintsUnlocked.length})
-            </button>
-            <button type="button" className="retro-btn retro-btn-mint" onClick={onOpenLeaderboard}>
-              🏆 Leaderboard
-            </button>
-            <button type="button" className="retro-btn" onClick={onEditCharacter}>
-              👾 Personaje
-            </button>
-            <button type="button" className="retro-btn" onClick={onSignOut}>
-              Salir
-            </button>
-          </div>
-        </div>
-
-        {/* Barra de progreso a la Luna */}
-        <div
-          style={{
-            background: 'var(--bg-void)',
-            border: '2px solid var(--border-plum)',
-            borderRadius: 8,
-            padding: '10px 14px',
-            marginBottom: 18,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          <span style={{ fontSize: 12, color: 'var(--gold)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-            🚀 ÓRBITA LUNAR
-          </span>
+      <div style={{ padding: '24px 28px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div>
+          {/* Cabecera de cabina orbital */}
           <div
             style={{
-              flex: 1,
-              height: 12,
-              background: '#1e1933',
-              border: '2px solid var(--border-plum)',
-              borderRadius: 4,
-              overflow: 'hidden',
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 14,
+              paddingBottom: 18,
+              borderBottom: '3px solid var(--border-plum)',
+              marginBottom: 18,
             }}
           >
-            <div
-              style={{
-                width: `${starPct}%`,
-                height: '100%',
-                background: 'linear-gradient(90deg, var(--amber), var(--gold), var(--mint))',
-                transition: 'width 0.3s ease',
-              }}
-            />
-          </div>
-          <span style={{ fontSize: 12, color: 'var(--ink-cream)', fontWeight: 700 }}>{starPct}%</span>
-          <span style={{ fontSize: 16 }}>🌕</span>
-        </div>
-
-        {/* Sectores 1–10 */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 10,
-            flexWrap: 'wrap',
-            gap: 8,
-          }}
-        >
-          <span className="arcade-font" style={{ fontSize: 11, color: 'var(--gold)' }}>
-            CARTA ESTELAR DE MISIONES (10 SECTORES)
-          </span>
-          <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-            Máx. 3 cohetes 🚀 por misión · ≥ 1★ desbloquea el siguiente sector
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))',
-            gap: 12,
-            marginBottom: 20,
-          }}
-        >
-          {levels.map((lvl, idx) => {
-            const unlocked = isUnlocked(idx)
-            const p = progress[lvl.id]
-            const stars = p?.bestStars ?? 0
-            const bestScore = p?.bestScore ?? 0
-            const isBoss = lvl.order >= 9
-
-            return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <div
-                key={lvl.id}
                 style={{
-                  background: unlocked ? 'var(--bg-deck)' : '#141022',
-                  border: `3px solid ${
-                    stars > 0 ? 'var(--mint)' : isBoss && unlocked ? 'var(--coral)' : unlocked ? 'var(--gold)' : '#2b2347'
-                  }`,
+                  width: 56,
+                  height: 56,
                   borderRadius: 8,
-                  padding: 12,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  opacity: unlocked ? 1 : 0.52,
-                  boxShadow: unlocked ? '0 4px 0 var(--border-dark)' : 'none',
+                  background: 'var(--bg-void)',
+                  border: `3px solid ${profile.color}`,
+                  display: 'grid',
+                  placeItems: 'center',
+                  boxShadow: `0 0 14px ${profile.color}55`,
                 }}
               >
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
-                    <span
-                      style={{
-                        color: isBoss ? 'var(--coral)' : 'var(--ink-muted)',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {isBoss ? `👾 JEFE ${String(lvl.order).padStart(2, '0')}` : `SECTOR ${String(lvl.order).padStart(2, '0')}`}
-                    </span>
-                    <span style={{ color: 'var(--gold)', fontWeight: 700, letterSpacing: 1 }}>
-                      {renderStars(stars)}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, marginTop: 6, color: 'var(--ink-cream)' }}>
-                    {lvl.title}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#d8b4fe', marginTop: 3 }}>{lvl.topic}</div>
+                <img src={`/sprites/${avatarSkin}-0.png`} alt={avatarSkin} width={42} height={42} className="pixelated" />
+              </div>
+              <div>
+                <div className="arcade-font" style={{ fontSize: 17, color: 'var(--amber)' }}>
+                  OVERDEPLOYED
                 </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                  <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                    {bestScore > 0 ? `🏆 ${bestScore} pts` : `${lvl.slots.length} nodos`}
-                  </span>
-                  <button
-                    type="button"
-                    className={`retro-btn ${unlocked ? 'retro-btn-primary' : ''}`}
-                    style={{ padding: '5px 10px', fontSize: 11 }}
-                    disabled={!unlocked}
-                    onClick={() => onSelectLevel(lvl)}
-                  >
-                    {unlocked ? 'LANZAR ▶' : '🔒'}
-                  </button>
+                <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 6 }}>
+                  Piloto: <strong>{profile.nickname}</strong> · 🏆{' '}
+                  <strong style={{ color: 'var(--mint)' }}>{totalScore}</strong> pts · ⭐{' '}
+                  <strong style={{ color: 'var(--gold)' }}>
+                    {totalStars}/{maxStars}
+                  </strong>
                 </div>
               </div>
-            )
-          })}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" className="retro-btn" onClick={onOpenHints}>
+                💡 Pistas ({profile.hintsUnlocked.length})
+              </button>
+              <button type="button" className="retro-btn retro-btn-mint" onClick={onOpenLeaderboard}>
+                🏆 Leaderboard
+              </button>
+              <button type="button" className="retro-btn" onClick={onEditCharacter}>
+                👾 Personaje
+              </button>
+              <button type="button" className="retro-btn" onClick={onSignOut}>
+                Salir
+              </button>
+            </div>
+          </div>
+
+          {/* Barra de progreso a la Luna */}
+          <div
+            style={{
+              background: 'var(--bg-void)',
+              border: '2px solid var(--border-plum)',
+              borderRadius: 8,
+              padding: '12px 16px',
+              marginBottom: 20,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 14,
+            }}
+          >
+            <span style={{ fontSize: 13, color: 'var(--gold)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+              🚀 ÓRBITA LUNAR
+            </span>
+            <div
+              style={{
+                flex: 1,
+                height: 14,
+                background: '#1e1933',
+                border: '2px solid var(--border-plum)',
+                borderRadius: 4,
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${starPct}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, var(--amber), var(--gold), var(--mint))',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+            <span style={{ fontSize: 13, color: 'var(--ink-cream)', fontWeight: 700 }}>{starPct}%</span>
+            <span style={{ fontSize: 18 }}>🌕</span>
+          </div>
+
+          {/* Sectores 1–10 */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 12,
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <span className="arcade-font" style={{ fontSize: 12, color: 'var(--gold)' }}>
+              CARTA ESTELAR DE MISIONES (10 SECTORES)
+            </span>
+            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+              Máx. 3 cohetes 🚀 por misión · ≥ 1★ desbloquea el siguiente sector
+            </span>
+          </div>
+
+          <div className="missions-grid">
+            {levels.map((lvl, idx) => {
+              const unlocked = isUnlocked(idx)
+              const p = progress[lvl.id]
+              const stars = p?.bestStars ?? 0
+              const bestScore = p?.bestScore ?? 0
+              const isBoss = lvl.order >= 9
+
+              return (
+                <div
+                  key={lvl.id}
+                  style={{
+                    background: unlocked ? 'var(--bg-deck)' : '#141022',
+                    border: `3px solid ${
+                      stars > 0 ? 'var(--mint)' : isBoss && unlocked ? 'var(--coral)' : unlocked ? 'var(--gold)' : '#2b2347'
+                    }`,
+                    borderRadius: 8,
+                    padding: 15,
+                    minHeight: 162,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    opacity: unlocked ? 1 : 0.54,
+                    boxShadow: unlocked ? '0 5px 0 var(--border-dark)' : 'none',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                      <span
+                        style={{
+                          color: isBoss ? 'var(--coral)' : 'var(--ink-muted)',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {isBoss ? `👾 JEFE ${String(lvl.order).padStart(2, '0')}` : `SECTOR ${String(lvl.order).padStart(2, '0')}`}
+                      </span>
+                      <span style={{ color: 'var(--gold)', fontWeight: 700, letterSpacing: 1 }}>
+                        {renderStars(stars)}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginTop: 8, color: 'var(--ink-cream)' }}>
+                      {lvl.title}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#d8b4fe', marginTop: 4, lineHeight: 1.4 }}>{lvl.topic}</div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                      {bestScore > 0 ? `🏆 ${bestScore} pts` : `${lvl.slots.length} nodos`}
+                    </span>
+                    <button
+                      type="button"
+                      className={`retro-btn ${unlocked ? 'retro-btn-primary' : ''}`}
+                      style={{ padding: '6px 12px', fontSize: 11 }}
+                      disabled={!unlocked}
+                      onClick={() => onSelectLevel(lvl)}
+                    >
+                      {unlocked ? 'LANZAR ▶' : '🔒'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
 
-        {/* Consola CRT para Reto Generado por IA / Procedural */}
+        {/* Consola CRT para Reto Generado por IA */}
         <div
           style={{
             background: 'var(--bg-blueprint)',
             border: '3px solid var(--mint)',
             borderRadius: 8,
-            padding: 16,
+            padding: '18px 20px',
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 14,
             boxShadow: '0 4px 0 var(--border-dark)',
           }}
         >
-          <div style={{ flex: '1 1 260px' }}>
-            <div className="arcade-font" style={{ fontSize: 11, color: 'var(--mint)' }}>
-              ⚡ SIMULADOR DE RETOS IA (BEDROCK / PROCEDURAL)
+          <div style={{ flex: '1 1 280px' }}>
+            <div className="arcade-font" style={{ fontSize: 12, color: 'var(--mint)' }}>
+              ⚡ SIMULADOR DE RETOS IA
             </div>
-            <div style={{ fontSize: 12, color: 'var(--ink-cream)', marginTop: 6 }}>
-              Genera una misión aleatoria en el acto sobre cualquier bloque de AWS.
+            <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 6 }}>
+              Genera una misión aleatoria al instante sobre cualquier módulo de AWS.
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <select
               className="retro-select"
               aria-label="Tema del reto IA"

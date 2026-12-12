@@ -24,18 +24,18 @@
 
 ## 🎮 Concepto y cómo jugar
 
-En **Overdeployed**, el mapa muestra al centro un diagrama estilo AWS Cloud con **nodos vacíos** que describen un rol (sin nombrar el servicio) y, en los almacenes laterales, **cartuchos con los 34 íconos oficiales de AWS** (correctos y señuelos plausibles).
+En **Overdeployed**, el mapa muestra al centro un diagrama estilo AWS Cloud con **nodos vacíos** que describen un rol (sin nombrar el servicio) y, en los almacenes laterales, **cartuchos con los 34 íconos oficiales de AWS** (correctos y señuelos plausibles). Cada misión arranca con un **Briefing de Historia** donde el reloj permanece pausado hasta que lo lees o lo omites.
 
 1. **Inicia sesión** con tu correo y contraseña (**Amazon Cognito**).
 2. **Elige tu personaje 8-bit:** **Cody**, **Kiro AWS**, **Go Gopher** o **Rust Ferris**, con color de anillo y callsign personalizado para el leaderboard.
 3. **Selecciona un sector** en la Carta Estelar (**10 niveles progresivos** + modo **⚡ Reto IA**). Necesitas ≥ 1★ para desbloquear el siguiente sector.
 4. **Muévete** con `WASD` o flechas del teclado. Presiona `[E]` para recoger un cartucho (máximo 1 a la vez) o retirar uno de un nodo, `[Q]` para soltarlo, y mantén `[E]` **0.6 s** sobre un nodo del diagrama para colocarlo.
-5. **Pistas contextuales y Grimorio `[G]`:** los orbes dorados aparecen ~6 s y te dan la pista **del servicio que llevas agarrado** en la mano (si no llevas tarjeta, el orbe te avisa sin gastarse). Las pistas se acumulan entre niveles en tu Grimorio.
+5. **Pistas contextuales y Bitácora de Pistas `[G]`:** los orbes dorados aparecen ~6 s y te dan la pista **del servicio que llevas agarrado** en la mano (si no llevas tarjeta, el orbe te avisa sin gastarse). Las pistas se acumulan entre niveles en tu Bitácora de Pistas.
 6. **Lanza el Cohete DEPLOY:** camina a la plataforma espacial y mantén `[E]` **1 s** antes de que la cuenta regresiva llegue a `00:00` (tienes **3 cohetes 🚀** por misión):
    - **3★ (100 %):** aterrizaje intacto en la Luna + bandera **OVERDEPLOYED**.
    - **1–2★ (50–99 %):** aterrizaje forzoso en la Luna con la nave dañada.
    - **0★ o tiempo agotado:** la nave explota antes de llegar y los nodos incorrectos quedan marcados en rojo.
-7. **Atajos:** `[F]` Pantalla completa · `[G]` Grimorio · `[M]` Música chiptune 8-bit.
+7. **Atajos:** `[F]` Pantalla completa · `[G]` Pistas · `[M]` Música chiptune 8-bit.
 
 ---
 

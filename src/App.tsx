@@ -12,12 +12,10 @@ import { GrimorioPanel, type UnlockedHintRecord } from './ui/GrimorioPanel'
 import { Hud } from './ui/Hud'
 import { Leaderboard } from './ui/Leaderboard'
 import { LevelMap } from './ui/LevelMap'
-import { TutorialOverlay } from './ui/TutorialOverlay'
+import { MissionBriefingModal } from './ui/MissionBriefingModal'
 import type { LevelProgressData, PlayerProfileData } from './ui/types'
 
 type AppView = 'loading' | 'character-editor' | 'level-map' | 'playing'
-
-const TUTORIAL_STORAGE_KEY = 'overdeployed_tutorial_seen_v1'
 
 interface GameShellProps {
   userId: string
@@ -37,9 +35,9 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [timedOut, setTimedOut] = useState(false)
   const [deployError, setDeployError] = useState<string | null>(null)
   const [generatingAi, setGeneratingAi] = useState(false)
-  const [showGrimorio, setShowGrimorio] = useState(false)
+  const [showHints, setShowHints] = useState(false)
   const [showLeaderboard, setShowLeaderboard] = useState(false)
-  const [showTutorial, setShowTutorial] = useState(false)
+  const [showBriefing, setShowBriefing] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [sessionHints, setSessionHints] = useState<UnlockedHintRecord[]>([])
@@ -73,7 +71,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     }
   }, [])
 
-  // Montar Phaser solo en vista 'playing' y recrear al reiniciar runNonce
+  // Montar Phaser solo en vista 'playing' y arrancarlo pausado mientras el Briefing esté abierto
   useEffect(() => {
     if (view !== 'playing' || !activeLevel || !profile || !containerRef.current) {
       if (gameRef.current) {
@@ -89,6 +87,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     })
     game.registry.set('levelPublic', activeLevel)
     game.registry.set('unlockedHintIds', profile.hintsUnlocked)
+    game.registry.set('startPaused', true)
     game.registry.set('playerProfile', {
       nickname: profile.nickname,
       color: profile.color,
@@ -102,12 +101,13 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     }
   }, [view, activeLevel?.id, runNonce])
 
-  // Pausar input de Phaser mientras haya modal o cinemática abierta
+  // Pausar input y reloj de Phaser mientras haya Briefing o modal abierto
   useEffect(() => {
     if (view !== 'playing') return
-    const paused = showGrimorio || showTutorial || deployPending || deployResult !== null || timedOut
+    const paused = showBriefing || showHints || deployPending || deployResult !== null || timedOut
+    gameRef.current?.registry.set('startPaused', paused)
     gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showGrimorio, showTutorial, deployPending, deployResult, timedOut])
+  }, [view, showBriefing, showHints, deployPending, deployResult, timedOut])
 
   useEffect(() => {
     const onDeployRequest = async ({
@@ -209,12 +209,9 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployResult(null)
       setTimedOut(false)
       setDeployError(null)
+      setShowBriefing(true)
       setRunNonce((n) => n + 1)
       setView('playing')
-
-      if (!window.localStorage.getItem(TUTORIAL_STORAGE_KEY)) {
-        setShowTutorial(true)
-      }
     },
     [profile],
   )
@@ -242,11 +239,6 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     } finally {
       setGeneratingAi(false)
     }
-  }
-
-  const dismissTutorial = () => {
-    window.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1')
-    setShowTutorial(false)
   }
 
   if (view === 'loading') {
@@ -281,12 +273,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           levels={PUBLIC_LEVELS}
           profile={profile}
           progress={progress}
-          mode={api.getMode()}
           generatingAi={generatingAi}
           onSelectLevel={startLevel}
           onGenerateAiLevel={handleGenerateAiLevel}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
-          onOpenGrimorio={() => setShowGrimorio(true)}
+          onOpenHints={() => setShowHints(true)}
           onEditCharacter={() => setView('character-editor')}
           onSignOut={onSignOut}
         />
@@ -303,7 +294,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             hintsCount={profile.hintsUnlocked.length}
             isFullscreen={isFullscreen}
             onToggleFullscreen={toggleFullscreen}
-            onOpenGrimorio={() => setShowGrimorio((v) => !v)}
+            onOpenGrimorio={() => setShowHints((v) => !v)}
             onExitToMap={() => {
               if (document.fullscreenElement) {
                 void document.exitFullscreen().catch(() => undefined)
@@ -311,6 +302,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               setDeployPending(false)
               setDeployResult(null)
               setTimedOut(false)
+              setShowBriefing(false)
               setDeployError(null)
               setView('level-map')
             }}
@@ -338,12 +330,12 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
         </div>
       )}
 
-      {showGrimorio && profile && (
+      {showHints && profile && (
         <GrimorioPanel
           levels={PUBLIC_LEVELS}
           unlockedHintIds={profile.hintsUnlocked}
           sessionHints={sessionHints}
-          onClose={() => setShowGrimorio(false)}
+          onClose={() => setShowHints(false)}
         />
       )}
 
@@ -384,7 +376,15 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
         />
       )}
 
-      {showTutorial && <TutorialOverlay onDone={dismissTutorial} />}
+      {showBriefing && activeLevel && profile && (
+        <MissionBriefingModal
+          level={activeLevel}
+          playerNickname={profile.nickname}
+          playerSkin={profile.skin}
+          playerColor={profile.color}
+          onStart={() => setShowBriefing(false)}
+        />
+      )}
     </>
   )
 }

@@ -88,10 +88,10 @@ export function GrimorioPanel({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
             <h2 className="arcade-font" style={{ margin: 0, fontSize: 13, color: 'var(--gold)' }}>
-              📖 GRIMORIO DE PISTAS AWS
+              💡 BITÁCORA DE PISTAS AWS
             </h2>
             <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
-              Agarra una tarjeta y toca un orbe dorado para guardar la pista de ese servicio entre todos los niveles.
+              Agarra una tarjeta y toca un orbe dorado para desbloquear y guardar la pista de ese servicio.
             </p>
           </div>
           <button type="button" className="retro-btn" onClick={onClose}>

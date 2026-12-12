@@ -235,7 +235,7 @@ export class LevelScene extends Phaser.Scene {
     this.placeProgress = 0
     this.deployProgress = 0
     this.isDeploying = false
-    this.inputPaused = false
+    this.inputPaused = this.registry.get('startPaused') === true
     this.timeExpiredEmitted = false
     this.timeLimit = timeLimitFor(this.levelPublic.parTimeSec)
     this.elapsed = 0
@@ -252,6 +252,9 @@ export class LevelScene extends Phaser.Scene {
     this.createLaunchPad()
     this.createPlayer()
     this.setupInput()
+    if (this.input.keyboard) {
+      this.input.keyboard.enabled = !this.inputPaused
+    }
 
     const unlocked = (this.registry.get('unlockedHintIds') as string[] | undefined) ?? []
     this.hintOrbManager = new HintOrbManager(this, this.levelPublic, this.catalog, unlocked)
