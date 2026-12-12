@@ -1,198 +1,90 @@
-# AWS Architect Quest
+# Overdeployed
 
 **Hackathon CódigoFacilito AWS 2026 — Categoría Videojuegos**
 
-[![Estado](https://img.shields.io/badge/estado-en%20desarrollo-yellow)](https://github.com) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)](https://www.typescriptlang.org/) [![Phaser](https://img.shields.io/badge/Phaser-3.87-green)](https://phaser.io/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)](https://www.typescriptlang.org/) [![Phaser](https://img.shields.io/badge/Phaser-3.87-green)](https://phaser.io/) [![Amplify Gen 2](https://img.shields.io/badge/AWS%20Amplify-Gen%202-orange)](https://docs.amplify.aws/)
 
 ---
 
 ## Concepto
 
-AWS Architect Quest es un juego 2D de vista superior donde aprendes a diseñar arquitecturas en AWS jugando. Exploras un mapa, recoges tarjetas de servicios de AWS y las colocas en los slots correctos de un diagrama de arquitectura. Cuando crees que tu solución es correcta, caminas a la estación **DEPLOY** y la envías — un servidor valida tu respuesta sin revelar la solución, te da estrellas y actualiza el leaderboard.
+**Overdeployed** es un juego 2D top-down retro inspirado en mecánicas tipo *Overcooked*: al centro del mapa hay un diagrama estilo AWS Cloud con **nodos vacíos** que describen un rol (sin nombrar el servicio), y alrededor hay **tarjetas con los íconos oficiales de AWS** (respuestas correctas y señuelos plausibles).
 
-Está pensado para desarrolladores que quieren aprender cuándo usar qué servicio de AWS, con 10 niveles de dificultad progresiva y un sistema de pistas que va llenando tu Grimorio personal.
-
----
-
-## Screenshot
-
-```
-[screenshot pendiente — disponible tras primer despliegue]
-```
+Elige tu mascota 8-bit (**Cody**, **Kiro AWS**, **Go Gopher** o **Rust Ferris**), recoge tarjetas una a la vez, colócalas en el diagrama antes de que se agote la cuenta regresiva, recolecta **orbes de pista temporales** para tu **Grimorio acumulativo**, y lanza tu **cohete DEPLOY** (máximo 3 intentos) rumbo a la Luna para validar tu arquitectura en servidor.
 
 ---
 
 ## Cómo jugar
 
-1. **Regístrate** con tu correo y contraseña (Amazon Cognito). En tu primera visita, elige un nickname y color para tu personaje.
-2. **Selecciona un nivel** en el mapa. Cada nivel nuevo se desbloquea cuando obtienes al menos 1★ en el anterior.
-3. **Explora el mapa** con WASD o las flechas del teclado. Las tarjetas de servicios AWS están dispersas a los lados del diagrama.
-4. **Recoge una tarjeta** presionando `[E]` cerca de ella. Lleva solo una a la vez. Suéltala con `[Q]`. Colócala en un slot manteniendo `[E]` ~0.6 s frente al slot (verás el anillo de progreso).
-5. **Haz Deploy** cuando hayas colocado tus tarjetas: camina a la estación naranja DEPLOY y mantén `[E]` ~1 s. Los slots incorrectos se marcan en rojo; puedes corregirlos y reintentar (con penalización de puntaje). Acumula orbes de pista `[G]` en tu Grimorio para ayudarte.
+1. **Inicia sesión** con tu correo y contraseña (**Amazon Cognito**). En tu primera visita creas tu personaje (nickname, color de traje/anillo y visor).
+2. **Elige un nivel** en el mapa de los **10 niveles** progresivos (o lanza un **⚡ Reto Generado por IA**). Necesitas ≥ 1★ para desbloquear el siguiente nivel.
+3. **Muévete** con `WASD` o flechas del teclado.
+4. **Recoge y coloca:** presiona `[E]` junto a una tarjeta para cargarla (o junto a un slot ocupado para retirarla), `[Q]` para soltarla, y mantén `[E]` **0.6 s** sobre un slot para colocarla.
+5. **Orbes y Grimorio:** los orbes dorados aparecen ~6 s (parpadean los últimos 2 s) y guardan pistas en tu Grimorio `[G]` para todos los niveles.
+6. **Cohete DEPLOY:** camina a la plataforma de lanzamiento y mantén `[E]` **1 s** antes de que el reloj llegue a `00:00` (tienes **3 cohetes** por misión). Con **3★** tu nave aterriza intacta en la Luna; con **1–2★** sobrevives con aterrizaje forzoso; con **0★** explota y puedes corregir los nodos marcados en rojo. Usa `[F]` para pantalla completa y `[M]` para activar/silenciar la música chiptune.
+
+---
+
+## Niveles incluidos (10 + Reto IA/Procedural)
+
+1. Proyectos, equipo y control de gastos
+2. Agentes de IA + AWS
+3. Cómputo: servidores, contenedores y serverless
+4. Almacenamiento y bases de datos
+5. Frontend, autenticación y redes
+6. Amplify
+7. IA generativa en tus aplicaciones
+8. De prototipo a producción
+9. Jefe: arquitectura combinada
+10. Jefe final: producción completa
 
 ---
 
 ## Arquitectura
 
-```mermaid
-flowchart TD
-    subgraph Cliente["Cliente (Navegador)"]
-        React["Vite + React 18\n(UI: lobby, HUD, leaderboard)"]
-        Phaser["Phaser 3\n(mundo de juego 2D)"]
-        React <-->|gameEvents TypedEmitter| Phaser
-    end
+Consulta el diagrama completo y tabla de servicios en [docs/architecture.md](docs/architecture.md).
 
-    subgraph Hosting["AWS Amplify Hosting"]
-        CF["Amazon CloudFront\n(CDN global)"]
-        S3["Amazon S3\n(assets estáticos)"]
-        CF --> S3
-    end
-
-    React -->|HTTPS| CF
-
-    Cognito["Amazon Cognito\nUser Pool\n(email + contraseña)"]
-    React -->|Amplify Auth SDK| Cognito
-
-    subgraph API["API GraphQL"]
-        AppSync["AWS AppSync"]
-        Dyn["Amazon DynamoDB\nPlayerProfile · LevelProgress\nLeaderboardEntry · GeneratedLevel"]
-        AppSync --> Dyn
-    end
-
-    React -->|aws-amplify client| AppSync
-
-    subgraph Lambdas["Funciones Lambda"]
-        Deploy["submit-deploy\n(valida colocaciones)"]
-        GenLevel["generate-level\n(genera niveles con Bedrock)"]
-    end
-
-    React -->|AppSync mutation| Deploy
-    React -->|AppSync mutation| GenLevel
-
-    DynAnswers["DynamoDB LevelAnswers\n— respuestas correctas —\nSolo IAM desde Lambda"]
-    Deploy -->|IAM GetItem| DynAnswers
-
-    Bedrock["Amazon Bedrock\nConverse API"]
-    GenLevel -->|bedrock:InvokeModel| Bedrock
-```
-
-> **Principio de seguridad:** las respuestas correctas de cada nivel **nunca viajan al cliente**. La tabla `LevelAnswers` solo es accesible vía IAM desde la Lambda `submit-deploy`.
+> **Principio de seguridad:** las respuestas correctas (`answer`) **nunca viajan al cliente ni al bundle de Vite**. La validación ocurre exclusivamente del lado del servidor (`submit-deploy` Lambda) usando lógica compartida en `shared/`.
 
 ---
 
-## Servicios AWS usados
-
-| Servicio | Rol en el juego | Free-tier safe |
-|----------|-----------------|---------------|
-| **Amplify Hosting** | Sirve la SPA (Vite build) vía CloudFront + S3 | ✅ 1 000 min build / mes, 15 GB transfer |
-| **Amazon CloudFront** | CDN para los assets estáticos del juego | ✅ 1 TB transfer / mes |
-| **Amazon Cognito** | Registro y login de jugadores (email + contraseña) | ✅ 50 000 MAU |
-| **AWS AppSync** | API GraphQL para perfil, progreso y leaderboard | ✅ 250 000 consultas / mes |
-| **Amazon DynamoDB** | Tablas del juego (Amplify-managed) + tabla LevelAnswers (SAM) | ✅ 25 GB, 25 WCU/RCU |
-| **AWS Lambda (submit-deploy)** | Valida colocaciones del jugador, calcula puntaje y estrellas | ✅ 1 M invocaciones / mes |
-| **AWS Lambda (generate-level)** | Genera niveles dinámicos con Amazon Bedrock | ✅ 1 M invocaciones / mes |
-| **Amazon Bedrock** | Genera `LevelSpec` con Converse API (modelo configurable) | ⚠️ Sin free tier; límite 5 req/hora/usuario |
-| **Amazon CloudWatch** | Logs de Lambdas + alarma de errores (≥ 5 en 5 min) | ✅ 5 GB logs, 10 métricas custom / mes |
-| **AWS Budgets** | Alerta cuando el gasto supera el umbral configurado | ✅ 2 presupuestos activos gratis |
-
----
-
-## Desarrollo local
+## Desarrollo local y despliegue
 
 ### Prerrequisitos
 
-- Node.js 20+
-- npm 10+
-- Cuenta de AWS con credenciales configuradas (para el sandbox de Amplify)
-- AWS SAM CLI (para el template de infraestructura complementaria)
+- Node.js 20+ y npm 10+
+- Cuenta AWS configurada (para `npx ampx sandbox` y Amplify Hosting)
 
-### Instalación
+### Instalación y comandos
 
 ```bash
-git clone <repo-url>
-cd overdeployed
 npm install
+
+# Desarrollo local (exporta niveles públicos sin answer y levanta Vite + middleware seguro)
+npm run dev
+
+# Validaciones y pruebas
+npm run validate:levels
+npm run typecheck
+npm run typecheck:amplify
+npm test
+npm run build
 ```
 
-### Variables de entorno
-
-Crea un archivo `.env.local` en la raíz con la configuración de tu sandbox de Amplify. No pongas secretos aquí — las variables del cliente son públicas:
-
-```
-VITE_AWS_REGION=us-east-1
-# Las demás variables las genera `npx ampx sandbox` automáticamente en amplifyconfiguration.json
-```
-
-La variable `BEDROCK_MODEL_ID` se configura en el entorno de la Lambda, nunca en el cliente.
-
-### Correr en local
+### Despliegue en AWS Amplify Gen 2
 
 ```bash
-# Solo el cliente (sin backend real — usa mock de nivel 1)
-npm run dev
-
-# Con backend real (requiere cuenta AWS)
-npx ampx sandbox   # en otra terminal
-npm run dev
+# Levantar backend completo en sandbox (Cognito + AppSync + DynamoDB + Lambdas + CloudWatch)
+BEDROCK_MODEL_ID=<tu-modelo-bedrock> npx ampx sandbox --once
 ```
 
-Abre `http://localhost:5173`. El canvas del juego mide 960×640 px.
+Para producción, conecta la rama `main` a **AWS Amplify Hosting** y configura la variable de entorno `BEDROCK_MODEL_ID` en la consola (si se omite, `generate-level` usa automáticamente el generador procedural sin costo de tokens).
 
 ---
 
-## Estructura del proyecto
+## Documentación adicional
 
-```
-overdeployed/
-├── amplify/              # Backend Amplify Gen 2 (auth, data, functions)
-│   ├── auth/             # Cognito (email + contraseña)
-│   ├── data/             # Modelos AppSync/DynamoDB
-│   └── functions/        # Lambdas: submit-deploy, generate-level
-├── content/
-│   ├── services.json     # Catálogo de 34 servicios AWS
-│   └── levels/           # JSONs de niveles (level-01 … level-10)
-├── docs/                 # architecture.md, demo-script.md, kiro-journey.md
-├── infrastructure/       # template.yaml (SAM: LevelAnswers + alarma)
-├── scripts/              # validate-levels.ts
-├── shared/               # Lógica compartida cliente + Lambda (level-spec, scoring)
-└── src/
-    ├── data/             # Acceso a datos y catálogo de servicios
-    ├── game/             # Motor Phaser: config, eventos, escenas
-    └── ui/               # Componentes React: HUD, lobby, leaderboard
-```
-
----
-
-## Scripts npm
-
-| Script | Qué hace |
-|--------|----------|
-| `npm run dev` | Servidor de desarrollo Vite con HMR en `localhost:5173` |
-| `npm run build` | Type-check + build de producción en `dist/` |
-| `npm run typecheck` | `tsc --noEmit` sin emitir archivos |
-| `npm test` | Vitest en modo single-run (tests de `shared/`) |
-| `npm run validate:levels` | Valida todos los JSONs de niveles contra el esquema y el catálogo |
-
----
-
-## Estado del proyecto
-
-| Spec | Estado | Descripción |
-|------|--------|-------------|
-| `level-engine` | ✅ Implementado | Esquema zod, validación, scoring, script de validación |
-| `game-core` | ✅ Hito jugable | Escena Phaser: movimiento, recoger, colocar, DEPLOY, HUD |
-| `backend` | ⏳ Pendiente | Cognito, AppSync, submit-deploy real, leaderboard |
-| `grimorio-hints` | ⏳ Pendiente | Orbes de pista, panel Grimorio, persistencia |
-| `ai-levels` | ⏳ Pendiente | Lambda generate-level con Bedrock Converse API |
-| `polish-demo` | ⏳ Pendiente | Tutorial, sonidos, animación de estrellas |
-| Niveles 2–10 | ⏳ Pendiente | 9 niveles de contenido por crear |
-
----
-
-## Créditos y licencia
-
-Desarrollado por **[tu nombre]** para el Hackathon AWS de CódigoFacilito 2026, con asistencia de [Kiro](https://kiro.dev/).
-
-Los íconos de servicios AWS son propiedad de Amazon Web Services. Se usan con fines educativos bajo las [directrices de marca de AWS](https://aws.amazon.com/trademark-guidelines/).
-
-Este proyecto no tiene licencia de distribución abierta mientras esté en etapa de hackathon. Consulta `docs/credits.md` para el detalle de todos los assets de terceros.
+- [docs/architecture.md](docs/architecture.md) — Diagrama y servicios AWS
+- [docs/kiro-journey.md](docs/kiro-journey.md) — Proceso spec-driven con Kiro
+- [docs/demo-script.md](docs/demo-script.md) — Guion de video demo (2 min)
+- [docs/credits.md](docs/credits.md) — Licencias y atribuciones
