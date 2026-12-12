@@ -1,12 +1,23 @@
-// Tipos de eventos tipados para comunicación React ↔ Phaser
+import type { LevelPublic } from '../../shared/level-spec'
+
+export interface DeployResultPayload {
+  stars: number
+  score: number
+  wrongSlotIds: string[]
+  correct: number
+  total: number
+}
+
 export type GameEventMap = {
-  'level:load': { levelId: string }
-  'level:complete': { levelId: string; stars: number; score: number }
-  'card:picked': { cardId: string; serviceId: string }
-  'card:placed': { cardId: string; slotId: string }
-  'deploy:request': Record<string, never>
-  'deploy:result': { correct: string[]; incorrect: string[]; stars: number; score: number }
-  'player:move': { x: number; y: number }
+  // React → Phaser
+  LOAD_LEVEL: LevelPublic
+  PLAYER_COLOR_CHANGED: { color: string }
+  // Phaser → React
+  DEPLOY_REQUEST: { placements: Record<string, string> }
+  DEPLOY_RESULT: DeployResultPayload
+  LEVEL_TIMER_TICK: { elapsed: number }
+  SLOTS_UPDATED: { filled: number; total: number }
+  HINT_COLLECTED: { hintId: string }
 }
 
 type GameEventListener<K extends keyof GameEventMap> = (data: GameEventMap[K]) => void
