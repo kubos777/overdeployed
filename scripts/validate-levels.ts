@@ -1,9 +1,10 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { LevelSpecSchema, ServiceSchema } from "../shared/level-spec";
 import { z } from "zod";
 
-const root = join(__dirname, "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const services = z.array(ServiceSchema).parse(JSON.parse(readFileSync(join(root, "content/services.json"), "utf8")));
 const known = new Set(services.map((s) => s.id));
 
