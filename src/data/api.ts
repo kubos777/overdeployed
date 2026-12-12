@@ -189,14 +189,20 @@ function createAmplifyGameApi(): GameApi {
 
     async saveProfile(input) {
       const userId = await currentUserSub()
-      const { data: existing } = await client.models.PlayerProfile.get({ userId })
+      const { data: existing, errors: getErrors } = await client.models.PlayerProfile.get({ userId })
+      if (getErrors?.length) {
+        throw new Error(getErrors[0]?.message ?? 'Error al leer el perfil')
+      }
       if (existing) {
-        const { data } = await client.models.PlayerProfile.update({
+        const { data, errors: updateErrors } = await client.models.PlayerProfile.update({
           userId,
           nickname: input.nickname,
           color: input.color,
           skin: input.skin,
         })
+        if (updateErrors?.length) {
+          throw new Error(updateErrors[0]?.message ?? 'Error al actualizar el perfil')
+        }
         return {
           userId,
           nickname: data?.nickname ?? input.nickname,
@@ -207,13 +213,16 @@ function createAmplifyGameApi(): GameApi {
           ),
         }
       }
-      const { data } = await client.models.PlayerProfile.create({
+      const { data, errors: createErrors } = await client.models.PlayerProfile.create({
         userId,
         nickname: input.nickname,
         color: input.color,
         skin: input.skin,
         hintsUnlocked: [],
       })
+      if (createErrors?.length) {
+        throw new Error(createErrors[0]?.message ?? 'Error al crear el perfil')
+      }
       return {
         userId,
         nickname: data?.nickname ?? input.nickname,
@@ -225,12 +234,18 @@ function createAmplifyGameApi(): GameApi {
 
     async unlockHint(hintId) {
       const userId = await currentUserSub()
-      const { data: existing } = await client.models.PlayerProfile.get({ userId })
+      const { data: existing, errors: getErrors } = await client.models.PlayerProfile.get({ userId })
+      if (getErrors?.length) {
+        throw new Error(getErrors[0]?.message ?? 'Error al leer pistas del perfil')
+      }
       if (!existing) return [hintId]
       const current = (existing.hintsUnlocked ?? []).filter((x): x is string => typeof x === 'string')
       if (current.includes(hintId)) return current
       const next = [...current, hintId]
-      await client.models.PlayerProfile.update({ userId, hintsUnlocked: next })
+      const { errors: updateErrors } = await client.models.PlayerProfile.update({ userId, hintsUnlocked: next })
+      if (updateErrors?.length) {
+        throw new Error(updateErrors[0]?.message ?? 'Error al guardar pista en Grimorio')
+      }
       return next
     },
 
@@ -298,25 +313,19 @@ function createAmplifyGameApi(): GameApi {
     },
 
     subscribeLeaderboard(levelId, cb) {
-      const sub = client.models.LeaderboardEntry.observeQuery({
-        filter: { levelId: { eq: levelId } },
-      }).subscribe({
-        next: ({ items }) => {
-          const sorted = [...items]
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 20)
-            .map((row) => ({
-              levelId: row.levelId,
-              userId: row.userId,
-              nickname: row.nickname,
-              color: row.color,
-              score: row.score,
-            }))
-          cb(sorted)
-        },
-        error: () => undefined,
-      })
-      return () => sub.unsubscribe()
+      let active = true
+      const poll = () => {
+        void this.getLeaderboard(levelId)
+          .then((rows) => {
+            if (active) cb(rows)
+          })
+          .catch(() => undefined)
+      }
+      const timer = window.setInterval(poll, 8_000)
+      return () => {
+        active = false
+        window.clearInterval(timer)
+      }
     },
   }
 }

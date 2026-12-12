@@ -1,4 +1,4 @@
-# Overdeployed
+# 🚀 Overdeployed
 
 **Hackathon CódigoFacilito AWS 2026 — Categoría Videojuegos**
 
@@ -6,26 +6,96 @@
 
 ---
 
-## Concepto
+## 🔗 Entregables del Hackatón
 
-**Overdeployed** es un juego 2D top-down retro inspirado en mecánicas tipo *Overcooked*: al centro del mapa hay un diagrama estilo AWS Cloud con **nodos vacíos** que describen un rol (sin nombrar el servicio), y alrededor hay **tarjetas con los íconos oficiales de AWS** (respuestas correctas y señuelos plausibles).
-
-Elige tu mascota 8-bit (**Cody**, **Kiro AWS**, **Go Gopher** o **Rust Ferris**), recoge tarjetas una a la vez, colócalas en el diagrama antes de que se agote la cuenta regresiva, recolecta **orbes de pista temporales** para tu **Grimorio acumulativo**, y lanza tu **cohete DEPLOY** (máximo 3 intentos) rumbo a la Luna para validar tu arquitectura en servidor.
-
----
-
-## Cómo jugar
-
-1. **Inicia sesión** con tu correo y contraseña (**Amazon Cognito**). En tu primera visita creas tu personaje (nickname, color de traje/anillo y visor).
-2. **Elige un nivel** en el mapa de los **10 niveles** progresivos (o lanza un **⚡ Reto Generado por IA**). Necesitas ≥ 1★ para desbloquear el siguiente nivel.
-3. **Muévete** con `WASD` o flechas del teclado.
-4. **Recoge y coloca:** presiona `[E]` junto a una tarjeta para cargarla (o junto a un slot ocupado para retirarla), `[Q]` para soltarla, y mantén `[E]` **0.6 s** sobre un slot para colocarla.
-5. **Orbes y Grimorio:** los orbes dorados aparecen ~6 s (parpadean los últimos 2 s) y guardan pistas en tu Grimorio `[G]` para todos los niveles.
-6. **Cohete DEPLOY:** camina a la plataforma de lanzamiento y mantén `[E]` **1 s** antes de que el reloj llegue a `00:00` (tienes **3 cohetes** por misión). Con **3★** tu nave aterriza intacta en la Luna; con **1–2★** sobrevives con aterrizaje forzoso; con **0★** explota y puedes corregir los nodos marcados en rojo. Usa `[F]` para pantalla completa y `[M]` para activar/silenciar la música chiptune.
+- **🌐 Demo en línea (funcional):** https://main.d1ak40tcjhemza.amplifyapp.com/
+- **💻 Repositorio en GitHub:** https://github.com/kubos777/overdeployed
+- **🎬 Video de presentación (máx. 5 min):** `[Agregar enlace final de YouTube / Loom / Drive aquí]` *(guion listo en [docs/demo-script.md](docs/demo-script.md))*
 
 ---
 
-## Niveles incluidos (10 + Reto IA/Procedural)
+## 🎯 Objetivos de la solución
+
+1. **Aprender arquitectura AWS practicando, no memorizando:** transformar los 8 módulos del temario de AWS en un juego 2D top-down estilo *Overcooked* donde cada servicio cumple un rol real conectado en un plano técnico (*Mission Blueprint*).
+2. **Validación 100 % segura del lado del servidor:** demostrar buenas prácticas de nube donde las respuestas correctas (`answer`) **nunca viajan al cliente ni entran al bundle**, y todo puntaje y progreso se calcula en AWS Lambda.
+3. **Integrar IA generativa confiable y con control de costos:** generar retos dinámicos usando **Amazon Bedrock (Converse API)** validados con `zod`, con caché en DynamoDB, límite por usuario (5 req/h) y fallback determinístico para que el juego nunca falle ni dispare gastos.
+
+---
+
+## 🎮 Concepto y cómo jugar
+
+En **Overdeployed**, el mapa muestra al centro un diagrama estilo AWS Cloud con **nodos vacíos** que describen un rol (sin nombrar el servicio) y, en los almacenes laterales, **cartuchos con los 34 íconos oficiales de AWS** (correctos y señuelos plausibles).
+
+1. **Inicia sesión** con tu correo y contraseña (**Amazon Cognito**).
+2. **Elige tu personaje 8-bit:** **Cody**, **Kiro AWS**, **Go Gopher** o **Rust Ferris**, con color de anillo y callsign personalizado para el leaderboard.
+3. **Selecciona un sector** en la Carta Estelar (**10 niveles progresivos** + modo **⚡ Reto IA**). Necesitas ≥ 1★ para desbloquear el siguiente sector.
+4. **Muévete** con `WASD` o flechas del teclado. Presiona `[E]` para recoger un cartucho (máximo 1 a la vez) o retirar uno de un nodo, `[Q]` para soltarlo, y mantén `[E]` **0.6 s** sobre un nodo del diagrama para colocarlo.
+5. **Pistas contextuales y Grimorio `[G]`:** los orbes dorados aparecen ~6 s y te dan la pista **del servicio que llevas agarrado** en la mano (si no llevas tarjeta, el orbe te avisa sin gastarse). Las pistas se acumulan entre niveles en tu Grimorio.
+6. **Lanza el Cohete DEPLOY:** camina a la plataforma espacial y mantén `[E]` **1 s** antes de que la cuenta regresiva llegue a `00:00` (tienes **3 cohetes 🚀** por misión):
+   - **3★ (100 %):** aterrizaje intacto en la Luna + bandera **OVERDEPLOYED**.
+   - **1–2★ (50–99 %):** aterrizaje forzoso en la Luna con la nave dañada.
+   - **0★ o tiempo agotado:** la nave explota antes de llegar y los nodos incorrectos quedan marcados en rojo.
+7. **Atajos:** `[F]` Pantalla completa · `[G]` Grimorio · `[M]` Música chiptune 8-bit.
+
+---
+
+## 🧩 Componentes principales y Arquitectura AWS
+
+```mermaid
+flowchart TD
+    subgraph Cliente["Cliente Web (Navegador)"]
+        React["Vite + React 18\n(AuthGate, Personaje, Mapa, HUD, Grimorio, Leaderboard)"]
+        Phaser["Phaser 3 (1280x720 FIT)\n(Hangar Retro, Blueprint AWS, HintOrb, Cohete)"]
+        React <-->|TypedEventEmitter| Phaser
+    end
+
+    subgraph Hosting["AWS Amplify Hosting"]
+        CF["Amazon CloudFront + S3\n(HTTPS SPA < 3 MB)"]
+    end
+
+    React -->|HTTPS| CF
+
+    subgraph Auth["Autenticación"]
+        Cognito["Amazon Cognito\nUser Pool (email + contraseña)"]
+    end
+
+    React -->|Amplify Auth| Cognito
+
+    subgraph API["API GraphQL y Datos (Amplify Gen 2)"]
+        AppSync["AWS AppSync"]
+        DynAmplify["Amazon DynamoDB\nPlayerProfile · LevelProgress\nLeaderboardEntry · GeneratedLevel"]
+        AppSync --> DynAmplify
+    end
+
+    React -->|aws-amplify client| AppSync
+    AppSync -->|Cognito Authorizer| Cognito
+
+    subgraph Backend["Funciones Lambda"]
+        SubmitDeploy["submit-deploy\n(valida colocaciones, estrellas, score y ranking)"]
+        GenerateLevel["generate-level\n(Bedrock Converse API + fallback procedural)"]
+    end
+
+    AppSync -->|resolver| SubmitDeploy
+    AppSync -->|resolver| GenerateLevel
+
+    subgraph Secure["Stack CDK SecureInfra (solo IAM)"]
+        DynAnswers["DynamoDB LevelAnswers\n(respuestas de retos)"]
+        DynRate["DynamoDB RateLimit\n(máx. 5 req/h/usuario)"]
+    end
+
+    SubmitDeploy -->|IAM GetItem| DynAnswers
+    GenerateLevel -->|IAM PutItem| DynAnswers
+    GenerateLevel -->|IAM UpdateItem| DynRate
+
+    Bedrock["Amazon Bedrock\nConverse API (BEDROCK_MODEL_ID env)"]
+    GenerateLevel -->|bedrock:InvokeModel| Bedrock
+```
+
+Consulta la tabla completa de servicios y flujo de seguridad en [docs/architecture.md](docs/architecture.md).
+
+---
+
+## 🗺️ Los 10 niveles (+ Reto Generado por IA)
 
 1. Proyectos, equipo y control de gastos
 2. Agentes de IA + AWS
@@ -36,26 +106,11 @@ Elige tu mascota 8-bit (**Cody**, **Kiro AWS**, **Go Gopher** o **Rust Ferris**)
 7. IA generativa en tus aplicaciones
 8. De prototipo a producción
 9. Jefe: arquitectura combinada
-10. Jefe final: producción completa
+10. Jefe Final: Overdeployed
 
 ---
 
-## Arquitectura
-
-Consulta el diagrama completo y tabla de servicios en [docs/architecture.md](docs/architecture.md).
-
-> **Principio de seguridad:** las respuestas correctas (`answer`) **nunca viajan al cliente ni al bundle de Vite**. La validación ocurre exclusivamente del lado del servidor (`submit-deploy` Lambda) usando lógica compartida en `shared/`.
-
----
-
-## Desarrollo local y despliegue
-
-### Prerrequisitos
-
-- Node.js 20+ y npm 10+
-- Cuenta AWS configurada (para `npx ampx sandbox` y Amplify Hosting)
-
-### Instalación y comandos
+## 🧪 Pruebas, validación y desarrollo local
 
 ```bash
 npm install
@@ -63,28 +118,19 @@ npm install
 # Desarrollo local (exporta niveles públicos sin answer y levanta Vite + middleware seguro)
 npm run dev
 
-# Validaciones y pruebas
-npm run validate:levels
-npm run typecheck
-npm run typecheck:amplify
-npm test
-npm run build
+# Validaciones y suite de pruebas
+npm run validate:levels      # Valida los 10 JSONs contra Zod y catálogo de 34 servicios
+npm run typecheck            # TypeScript strict en cliente y shared/
+npm run typecheck:amplify    # TypeScript strict en backend Amplify y Lambdas
+npm test                     # Vitest (26 pruebas unitarias en shared/ y src/data/)
+npm run build                # Build de producción (dist/ = 2.9 MB)
 ```
-
-### Despliegue en AWS Amplify Gen 2
-
-```bash
-# Levantar backend completo en sandbox (Cognito + AppSync + DynamoDB + Lambdas + CloudWatch)
-BEDROCK_MODEL_ID=<tu-modelo-bedrock> npx ampx sandbox --once
-```
-
-Para producción, conecta la rama `main` a **AWS Amplify Hosting** y configura la variable de entorno `BEDROCK_MODEL_ID` en la consola (si se omite, `generate-level` usa automáticamente el generador procedural sin costo de tokens).
 
 ---
 
-## Documentación adicional
+## 📚 Documentación adicional
 
 - [docs/architecture.md](docs/architecture.md) — Diagrama y servicios AWS
-- [docs/kiro-journey.md](docs/kiro-journey.md) — Proceso spec-driven con Kiro
-- [docs/demo-script.md](docs/demo-script.md) — Guion de video demo (2 min)
-- [docs/credits.md](docs/credits.md) — Licencias y atribuciones
+- [docs/demo-script.md](docs/demo-script.md) — Guion cronometrado para video (4:30 min)
+- [docs/kiro-journey.md](docs/kiro-journey.md) — Desarrollo spec-driven con Kiro
+- [docs/credits.md](docs/credits.md) — Licencias de íconos AWS, sprites 8-bit y audio
