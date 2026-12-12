@@ -9,8 +9,11 @@ interface LevelMapProps {
   profile: PlayerProfileData
   progress: Record<string, LevelProgressData>
   generatingAi: boolean
+  coopRoomCode?: string | null
+  coopMemberCount?: number
   onSelectLevel: (level: LevelPublic) => void
   onGenerateAiLevel: (topic: string, difficulty: number) => void
+  onOpenCoop: () => void
   onOpenLeaderboard: () => void
   onOpenHints: () => void
   onEditCharacter: () => void
@@ -28,8 +31,11 @@ export function LevelMap({
   profile,
   progress,
   generatingAi,
+  coopRoomCode,
+  coopMemberCount = 0,
   onSelectLevel,
   onGenerateAiLevel,
+  onOpenCoop,
   onOpenLeaderboard,
   onOpenHints,
   onEditCharacter,
@@ -100,6 +106,14 @@ export function LevelMap({
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="retro-btn retro-btn-primary"
+                style={{ borderColor: coopRoomCode ? 'var(--mint)' : undefined }}
+                onClick={onOpenCoop}
+              >
+                {coopRoomCode ? `🤝 Sala ${coopRoomCode} (${coopMemberCount}/4)` : '🤝 Modo Equipo'}
+              </button>
               <button type="button" className="retro-btn" onClick={onOpenHints}>
                 💡 Pistas ({profile.hintsUnlocked.length})
               </button>

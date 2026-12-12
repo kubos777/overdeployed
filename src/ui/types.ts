@@ -35,6 +35,7 @@ export interface GameApi {
     placements: Record<string, string>
     elapsedSec: number
     failedDeploys: number
+    roomCode?: string
   }): Promise<DeployResultPayload>
   generateLevel(input: { topic: string; difficulty: number; seed?: number }): Promise<LevelPublic>
   getLeaderboard(levelId: string): Promise<LeaderboardRow[]>

@@ -1,12 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Phaser from 'phaser'
+import {
+  normalizeRoomCode,
+  type CoopEvent,
+  type CoopMember,
+  type CoopRoomState,
+  type CoopSharedHint,
+} from '../shared/coop-protocol'
 import type { LevelPublic } from '../shared/level-spec'
 import { getGameApi } from './data/api'
+import { getCoopService } from './data/coop'
 import { PUBLIC_LEVELS } from './data/generated-public-levels'
 import { GAME_CONFIG } from './game/config'
-import { gameEvents, type DeployResultPayload } from './game/events'
+import { gameEvents, type CoopRegistryContext, type DeployResultPayload } from './game/events'
 import { AuthGate } from './ui/AuthGate'
 import { CharacterEditor } from './ui/CharacterEditor'
+import { CoopLobbyModal } from './ui/CoopLobbyModal'
 import { DeployResultModal } from './ui/DeployResultModal'
 import { GrimorioPanel, type UnlockedHintRecord } from './ui/GrimorioPanel'
 import { Hud } from './ui/Hud'
@@ -24,6 +33,7 @@ interface GameShellProps {
 
 function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const api = useMemo(() => getGameApi(), [])
+  const coopService = useMemo(() => getCoopService(), [])
   const [view, setView] = useState<AppView>('loading')
   const [profile, setProfile] = useState<PlayerProfileData | null>(null)
   const [progress, setProgress] = useState<Record<string, LevelProgressData>>({})
@@ -38,6 +48,15 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [showHints, setShowHints] = useState(false)
   const [showLeaderboard, setShowLeaderboard] = useState(false)
   const [showBriefing, setShowBriefing] = useState(false)
+  const [showCoopModal, setShowCoopModal] = useState(false)
+  const [coopRoom, setCoopRoom] = useState<CoopRoomState | null>(null)
+  const [coopBusy, setCoopBusy] = useState(false)
+  const [coopError, setCoopError] = useState<string | null>(null)
+  const [inviteCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return ''
+    const q = new URLSearchParams(window.location.search).get('room')
+    return q ? normalizeRoomCode(q) : ''
+  })
   const [savingProfile, setSavingProfile] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [sessionHints, setSessionHints] = useState<UnlockedHintRecord[]>([])
@@ -45,13 +64,27 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const gameRef = useRef<Phaser.Game | null>(null)
+  const coopRoomRef = useRef<CoopRoomState | null>(null)
+  const activeLevelRef = useRef<LevelPublic | null>(null)
+  const lastStartedAtRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    coopRoomRef.current = coopRoom
+  }, [coopRoom])
+
+  useEffect(() => {
+    activeLevelRef.current = activeLevel
+  }, [activeLevel])
 
   const refreshAccountData = useCallback(async () => {
     const [loadedProfile, loadedProgress] = await Promise.all([api.getProfile(), api.listProgress()])
     setProfile(loadedProfile)
     setProgress(loadedProgress)
     setView(loadedProfile ? 'level-map' : 'character-editor')
-  }, [api])
+    if (loadedProfile && inviteCode && !coopRoomRef.current) {
+      setShowCoopModal(true)
+    }
+  }, [api, inviteCode])
 
   useEffect(() => {
     void refreshAccountData()
@@ -93,6 +126,17 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       color: profile.color,
       skin: profile.skin,
     })
+    const currentCoop = coopRoomRef.current
+    const coopContext: CoopRegistryContext | null = currentCoop
+      ? {
+          roomCode: currentCoop.code,
+          localUserId: profile.userId,
+          members: currentCoop.members,
+          initialPlacements: currentCoop.placements,
+          initialHints: currentCoop.hints,
+        }
+      : null
+    game.registry.set('coopContext', coopContext)
     gameRef.current = game
 
     return () => {
@@ -104,10 +148,140 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   // Pausar input y reloj de Phaser mientras haya Briefing o modal abierto
   useEffect(() => {
     if (view !== 'playing') return
-    const paused = showBriefing || showHints || deployPending || deployResult !== null || timedOut
+    const paused = showBriefing || showHints || showCoopModal || deployPending || deployResult !== null || timedOut
     gameRef.current?.registry.set('startPaused', paused)
     gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showBriefing, showHints, deployPending, deployResult, timedOut])
+  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut])
+
+  const startLevel = useCallback(
+    (level: LevelPublic) => {
+      if (!profile) return
+      setActiveLevel(level)
+      setFailedDeploys(0)
+      setDeployPending(false)
+      setDeployResult(null)
+      setTimedOut(false)
+      setDeployError(null)
+      setShowCoopModal(false)
+      setShowBriefing(true)
+      setRunNonce((n) => n + 1)
+      setView('playing')
+    },
+    [profile],
+  )
+
+  // Suscripción en tiempo real a sala Co-op (AppSync NONE_DS WebSocket + CoopRoom DynamoDB)
+  useEffect(() => {
+    const roomCode = coopRoom?.code
+    const localUserId = profile?.userId
+    if (!roomCode || !localUserId) return
+
+    const mergeSharedHints = (shared: CoopSharedHint[]) => {
+      if (shared.length === 0) return
+      setSessionHints((prev) => {
+        const next = [...prev]
+        for (const sh of shared) {
+          if (!next.some((item) => item.id === sh.hintId)) {
+            next.push({
+              id: sh.hintId,
+              serviceId: sh.serviceId,
+              text: sh.text,
+              levelTitle: `${activeLevelRef.current?.title ?? 'Equipo'} (${sh.foundBy})`,
+            })
+          }
+        }
+        return next
+      })
+    }
+
+    const unsubscribe = coopService.subscribeRoom(roomCode, localUserId, {
+      onRoomUpdate(updated) {
+        setCoopRoom(updated)
+        gameEvents.emit('COOP_MEMBERS_UPDATED', { members: updated.members, localUserId })
+        mergeSharedHints(updated.hints)
+
+        if (updated.status === 'PLAYING' && updated.startedAt && updated.startedAt !== lastStartedAtRef.current) {
+          lastStartedAtRef.current = updated.startedAt
+          const targetLvl = PUBLIC_LEVELS.find((l) => l.id === updated.levelId)
+          if (targetLvl) {
+            startLevel(targetLvl)
+          }
+        }
+      },
+
+      onEvent(senderId, event) {
+        gameEvents.emit('COOP_REMOTE_EVENT', { senderId, event })
+
+        if (event.kind === 'HINT_SHARED') {
+          mergeSharedHints([
+            {
+              hintId: event.hintId,
+              serviceId: event.serviceId,
+              text: event.text,
+              foundBy: event.foundBy,
+            },
+          ])
+          setProfile((prev) => {
+            if (!prev || prev.hintsUnlocked.includes(event.hintId)) return prev
+            return { ...prev, hintsUnlocked: [...prev.hintsUnlocked, event.hintId] }
+          })
+          void api.unlockHint(event.hintId).then((hintsUnlocked) => {
+            setProfile((prev) => (prev ? { ...prev, hintsUnlocked } : prev))
+          })
+        } else if (event.kind === 'DEPLOY_START') {
+          setDeployError(null)
+          setDeployResult(null)
+          setTimedOut(false)
+          setDeployPending(true)
+        } else if (event.kind === 'DEPLOY_RESULT') {
+          setDeployPending(false)
+          setFailedDeploys(event.failedDeploys)
+          setDeployResult(event.result)
+          try {
+            gameEvents.emit('DEPLOY_RESULT', event.result)
+          } catch {
+            // Ignorar si la escena está reiniciando
+          }
+          void api.listProgress().then(setProgress)
+        } else if (event.kind === 'ROOM_SYNC') {
+          if (event.status === 'PLAYING' && event.startedAt && event.startedAt !== lastStartedAtRef.current) {
+            lastStartedAtRef.current = event.startedAt
+            const targetLvl = PUBLIC_LEVELS.find((l) => l.id === event.levelId)
+            if (targetLvl) {
+              startLevel(targetLvl)
+            }
+          }
+        }
+      },
+    })
+
+    const onLocalCoopEvent = ({ event }: { event: CoopEvent }) => {
+      const current = coopRoomRef.current
+      if (!current) return
+      void coopService.publishEvent(current.code, localUserId, event).catch(() => undefined)
+
+      if (event.kind === 'CARD_PLACE') {
+        const nextPlacements = { ...current.placements, [event.slotId]: event.cardId }
+        const nextRoom = { ...current, placements: nextPlacements }
+        coopRoomRef.current = nextRoom
+        setCoopRoom(nextRoom)
+        void coopService.updateRoom(current.code, { placements: nextPlacements }).catch(() => undefined)
+      } else if (event.kind === 'CARD_UNPLACE') {
+        const nextPlacements = { ...current.placements }
+        delete nextPlacements[event.slotId]
+        const nextRoom = { ...current, placements: nextPlacements }
+        coopRoomRef.current = nextRoom
+        setCoopRoom(nextRoom)
+        void coopService.updateRoom(current.code, { placements: nextPlacements }).catch(() => undefined)
+      }
+    }
+
+    gameEvents.on('COOP_LOCAL_EVENT', onLocalCoopEvent)
+    return () => {
+      unsubscribe()
+      gameEvents.off('COOP_LOCAL_EVENT', onLocalCoopEvent)
+    }
+  }, [api, coopRoom?.code, coopService, profile?.userId, startLevel])
 
   useEffect(() => {
     const onDeployRequest = async ({
@@ -124,6 +298,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployResult(null)
       setTimedOut(false)
 
+      const currentRoom = coopRoomRef.current
       const minCinemaDelay = new Promise((r) => window.setTimeout(r, 1450))
       let result: DeployResultPayload
       try {
@@ -133,6 +308,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             placements,
             elapsedSec,
             failedDeploys,
+            ...(currentRoom ? { roomCode: currentRoom.code } : {}),
           }),
           minCinemaDelay,
         ])
@@ -146,8 +322,9 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
         return
       }
 
+      const nextFailed = result.stars === 0 ? failedDeploys + 1 : failedDeploys
       if (result.stars === 0) {
-        setFailedDeploys((n) => n + 1)
+        setFailedDeploys(nextFailed)
       }
       setDeployPending(false)
       setDeployResult(result)
@@ -156,6 +333,17 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       } catch (emitErr) {
         console.error('Error notifying Phaser of DEPLOY_RESULT:', emitErr)
       }
+
+      if (currentRoom && profile) {
+        void coopService
+          .publishEvent(currentRoom.code, profile.userId, {
+            kind: 'DEPLOY_RESULT',
+            result,
+            failedDeploys: nextFailed,
+          })
+          .catch(() => undefined)
+      }
+
       const updatedProgress = await api.listProgress()
       setProgress(updatedProgress)
     }
@@ -188,6 +376,29 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       void api.unlockHint(hintId).then((hintsUnlocked) => {
         setProfile((prev) => (prev ? { ...prev, hintsUnlocked } : prev))
       })
+
+      const currentRoom = coopRoomRef.current
+      if (currentRoom && profile) {
+        const shared: CoopSharedHint = {
+          hintId,
+          serviceId,
+          text,
+          foundBy: profile.nickname,
+        }
+        void coopService
+          .publishEvent(currentRoom.code, profile.userId, {
+            kind: 'HINT_SHARED',
+            ...shared,
+          })
+          .catch(() => undefined)
+        if (!currentRoom.hints.some((h) => h.hintId === hintId)) {
+          const nextHints = [...currentRoom.hints, shared]
+          const nextRoom = { ...currentRoom, hints: nextHints }
+          coopRoomRef.current = nextRoom
+          setCoopRoom(nextRoom)
+          void coopService.updateRoom(currentRoom.code, { hints: nextHints }).catch(() => undefined)
+        }
+      }
     }
 
     gameEvents.on('DEPLOY_REQUEST', onDeployRequest)
@@ -198,23 +409,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       gameEvents.off('TIME_EXPIRED', onTimeExpired)
       gameEvents.off('HINT_COLLECTED', onHintCollected)
     }
-  }, [api, failedDeploys, activeLevel])
-
-  const startLevel = useCallback(
-    (level: LevelPublic) => {
-      if (!profile) return
-      setActiveLevel(level)
-      setFailedDeploys(0)
-      setDeployPending(false)
-      setDeployResult(null)
-      setTimedOut(false)
-      setDeployError(null)
-      setShowBriefing(true)
-      setRunNonce((n) => n + 1)
-      setView('playing')
-    },
-    [profile],
-  )
+  }, [api, coopService, failedDeploys, activeLevel, profile])
 
   const handleSaveProfile = async (input: { nickname: string; color: string; skin: string }) => {
     setSavingProfile(true)
@@ -238,6 +433,111 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployError(err instanceof Error ? err.message : 'No se pudo generar el nivel')
     } finally {
       setGeneratingAi(false)
+    }
+  }
+
+  const toCoopMember = (p: PlayerProfileData): CoopMember => ({
+    userId: p.userId,
+    nickname: p.nickname,
+    color: p.color,
+    skin: p.skin,
+    joinedAt: new Date().toISOString(),
+  })
+
+  const handleCreateCoopRoom = async (levelId: string) => {
+    if (!profile) return
+    setCoopBusy(true)
+    setCoopError(null)
+    try {
+      const created = await coopService.createRoom(toCoopMember(profile), levelId)
+      setCoopRoom(created)
+    } catch (err) {
+      setCoopError(err instanceof Error ? err.message : 'No se pudo crear la sala')
+    } finally {
+      setCoopBusy(false)
+    }
+  }
+
+  const handleJoinCoopRoom = async (code: string) => {
+    if (!profile) return
+    setCoopBusy(true)
+    setCoopError(null)
+    try {
+      const joined = await coopService.joinRoom(code, toCoopMember(profile))
+      setCoopRoom(joined)
+      if (joined.status === 'PLAYING' && joined.startedAt) {
+        lastStartedAtRef.current = joined.startedAt
+        const targetLvl = PUBLIC_LEVELS.find((l) => l.id === joined.levelId)
+        if (targetLvl) startLevel(targetLvl)
+      }
+    } catch (err) {
+      setCoopError(err instanceof Error ? err.message : 'No se pudo unir a la sala')
+    } finally {
+      setCoopBusy(false)
+    }
+  }
+
+  const handleChangeCoopLevel = async (levelId: string) => {
+    if (!coopRoom) return
+    setCoopBusy(true)
+    setCoopError(null)
+    try {
+      const updated = await coopService.updateRoom(coopRoom.code, { levelId })
+      setCoopRoom(updated)
+    } catch (err) {
+      setCoopError(err instanceof Error ? err.message : 'No se pudo cambiar la misión')
+    } finally {
+      setCoopBusy(false)
+    }
+  }
+
+  const handleStartCoopMatch = async (overrideLevelId?: string) => {
+    if (!coopRoom || !profile) return
+    const targetId = overrideLevelId ?? coopRoom.levelId
+    const targetLvl = PUBLIC_LEVELS.find((l) => l.id === targetId)
+    if (!targetLvl) return
+
+    setCoopBusy(true)
+    setCoopError(null)
+    try {
+      const startedAt = new Date().toISOString()
+      lastStartedAtRef.current = startedAt
+      const updated = await coopService.updateRoom(coopRoom.code, {
+        levelId: targetId,
+        status: 'PLAYING',
+        placements: {},
+        startedAt,
+      })
+      coopRoomRef.current = updated
+      setCoopRoom(updated)
+      await coopService.publishEvent(updated.code, profile.userId, {
+        kind: 'ROOM_SYNC',
+        levelId: targetId,
+        status: 'PLAYING',
+        startedAt,
+      })
+      startLevel(targetLvl)
+    } catch (err) {
+      setCoopError(err instanceof Error ? err.message : 'No se pudo iniciar la misión en equipo')
+    } finally {
+      setCoopBusy(false)
+    }
+  }
+
+  const handleLeaveCoopRoom = async () => {
+    if (!coopRoom || !profile) return
+    setCoopBusy(true)
+    setCoopError(null)
+    try {
+      await coopService.leaveRoom(coopRoom.code, profile.userId)
+      setCoopRoom(null)
+      coopRoomRef.current = null
+      setShowCoopModal(false)
+      if (view === 'playing') {
+        setView('level-map')
+      }
+    } finally {
+      setCoopBusy(false)
     }
   }
 
@@ -274,8 +574,14 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           profile={profile}
           progress={progress}
           generatingAi={generatingAi}
+          coopRoomCode={coopRoom?.code ?? null}
+          coopMemberCount={coopRoom?.members.length ?? 0}
           onSelectLevel={startLevel}
           onGenerateAiLevel={handleGenerateAiLevel}
+          onOpenCoop={() => {
+            setCoopError(null)
+            setShowCoopModal(true)
+          }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           onOpenHints={() => setShowHints(true)}
           onEditCharacter={() => setView('character-editor')}
@@ -293,6 +599,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             failedDeploys={failedDeploys}
             hintsCount={profile.hintsUnlocked.length}
             isFullscreen={isFullscreen}
+            coop={coopRoom ? { roomCode: coopRoom.code, members: coopRoom.members } : null}
             onToggleFullscreen={toggleFullscreen}
             onOpenGrimorio={() => setShowHints((v) => !v)}
             onExitToMap={() => {
@@ -363,9 +670,21 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               setDeployResult(null)
             }
           }}
-          onRestartLevel={() => startLevel(activeLevel)}
+          onRestartLevel={() => {
+            if (coopRoom && coopRoom.hostUserId === profile?.userId) {
+              void handleStartCoopMatch(activeLevel.id)
+            } else {
+              startLevel(activeLevel)
+            }
+          }}
           onNextLevel={() => {
-            if (nextLevel) startLevel(nextLevel)
+            if (nextLevel) {
+              if (coopRoom && coopRoom.hostUserId === profile?.userId) {
+                void handleStartCoopMatch(nextLevel.id)
+              } else {
+                startLevel(nextLevel)
+              }
+            }
           }}
           onExitToMap={() => {
             setDeployPending(false)
@@ -383,6 +702,24 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           playerSkin={profile.skin}
           playerColor={profile.color}
           onStart={() => setShowBriefing(false)}
+        />
+      )}
+
+      {showCoopModal && profile && (
+        <CoopLobbyModal
+          levels={PUBLIC_LEVELS}
+          progress={progress}
+          localUserId={profile.userId}
+          room={coopRoom}
+          initialCode={inviteCode}
+          busy={coopBusy}
+          error={coopError}
+          onCreateRoom={(levelId) => void handleCreateCoopRoom(levelId)}
+          onJoinRoom={(code) => void handleJoinCoopRoom(code)}
+          onChangeLevel={(levelId) => void handleChangeCoopLevel(levelId)}
+          onStartMatch={() => void handleStartCoopMatch()}
+          onLeaveRoom={() => void handleLeaveCoopRoom()}
+          onClose={() => setShowCoopModal(false)}
         />
       )}
     </>

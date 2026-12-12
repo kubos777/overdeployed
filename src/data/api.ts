@@ -270,6 +270,7 @@ function createAmplifyGameApi(): GameApi {
         placementsJson: JSON.stringify(input.placements),
         elapsedSec: input.elapsedSec,
         failedDeploys: input.failedDeploys,
+        ...(input.roomCode ? { roomCode: input.roomCode } : {}),
       })
       if (errors?.length || !data) {
         throw new Error(errors?.[0]?.message ?? 'Error al validar Deploy en el servidor')

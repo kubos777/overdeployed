@@ -38,16 +38,19 @@ const playerProfileTable = tables.PlayerProfile
 const levelProgressTable = tables.LevelProgress
 const leaderboardTable = tables.LeaderboardEntry
 const generatedLevelTable = tables.GeneratedLevel
+const coopRoomTable = tables.CoopRoom
 
 const submitFn = backend.submitDeploy.resources.lambda
 const generateFn = backend.generateLevel.resources.lambda
 
 levelAnswersTable.grantReadData(submitFn)
+coopRoomTable.grantReadData(submitFn)
 playerProfileTable.grantReadData(submitFn)
 levelProgressTable.grantReadWriteData(submitFn)
 leaderboardTable.grantReadWriteData(submitFn)
 
 backend.submitDeploy.addEnvironment('LEVEL_ANSWERS_TABLE', levelAnswersTable.tableName)
+backend.submitDeploy.addEnvironment('COOP_ROOM_TABLE', coopRoomTable.tableName)
 backend.submitDeploy.addEnvironment('PLAYER_PROFILE_TABLE', playerProfileTable.tableName)
 backend.submitDeploy.addEnvironment('LEVEL_PROGRESS_TABLE', levelProgressTable.tableName)
 backend.submitDeploy.addEnvironment('LEADERBOARD_TABLE', leaderboardTable.tableName)

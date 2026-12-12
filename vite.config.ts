@@ -47,6 +47,7 @@ function devBackendMiddlewarePlugin(): Plugin {
             placements: z.record(z.string(), z.string()),
             elapsedSec: z.number().int().min(0),
             failedDeploys: z.number().int().min(0),
+            roomCode: z.string().optional().nullable(),
           })
           const body = BodySchema.parse(await readJsonBody(req))
           const staticSpecs = loadStaticSpecs()

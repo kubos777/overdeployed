@@ -1,4 +1,13 @@
+import type { CoopEvent, CoopMember, CoopSharedHint } from '../../shared/coop-protocol'
 import type { LevelPublic } from '../../shared/level-spec'
+
+export interface CoopRegistryContext {
+  roomCode: string
+  localUserId: string
+  members: CoopMember[]
+  initialPlacements: Record<string, string>
+  initialHints: CoopSharedHint[]
+}
 
 export interface DeployResultPayload {
   stars: number
@@ -25,6 +34,8 @@ export type GameEventMap = {
   DEPLOY_RESULT: DeployResultPayload
   DEPLOY_ERROR: { message: string }
   SET_INPUT_PAUSED: { paused: boolean }
+  COOP_REMOTE_EVENT: { senderId: string; event: CoopEvent }
+  COOP_MEMBERS_UPDATED: { members: CoopMember[]; localUserId: string }
   // Phaser → React
   DEPLOY_REQUEST: { levelId: string; placements: Record<string, string>; elapsedSec: number }
   TIME_EXPIRED: { levelId: string; elapsedSec: number }
@@ -32,6 +43,7 @@ export type GameEventMap = {
   SLOTS_UPDATED: { filled: number; total: number }
   HINT_COLLECTED: { hintId: string; serviceId: string; text: string }
   ACTION_PROMPT: { text: string }
+  COOP_LOCAL_EVENT: { event: CoopEvent }
 }
 
 type GameEventListener<K extends keyof GameEventMap> = (data: GameEventMap[K]) => void

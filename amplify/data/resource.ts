@@ -50,6 +50,29 @@ const schema = a.schema({
     .identifier(['cacheKey'])
     .authorization((allow) => [allow.authenticated().to(['read'])]),
 
+  CoopRoom: a
+    .model({
+      code: a.string().required(),
+      hostUserId: a.string().required(),
+      levelId: a.string().required(),
+      status: a.string().required(),
+      membersJson: a.string().required(),
+      placementsJson: a.string().required(),
+      hintsJson: a.string().required(),
+      startedAt: a.string(),
+      updatedAt: a.string(),
+    })
+    .identifier(['code'])
+    .authorization((allow) => [allow.authenticated()]),
+
+  RoomEvent: a.customType({
+    roomCode: a.string().required(),
+    senderId: a.string().required(),
+    kind: a.string().required(),
+    payloadJson: a.string().required(),
+    sentAt: a.string().required(),
+  }),
+
   DeployResult: a.customType({
     stars: a.integer().required(),
     score: a.integer().required(),
@@ -59,6 +82,28 @@ const schema = a.schema({
     isNewBest: a.boolean().required(),
   }),
 
+  publishRoomEvent: a
+    .mutation()
+    .arguments({
+      roomCode: a.string().required(),
+      senderId: a.string().required(),
+      kind: a.string().required(),
+      payloadJson: a.string().required(),
+      sentAt: a.string().required(),
+    })
+    .returns(a.ref('RoomEvent'))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.custom({ entry: './resolvers/publish-room-event.js' })),
+
+  onRoomEvent: a
+    .subscription()
+    .for(a.ref('publishRoomEvent'))
+    .arguments({
+      roomCode: a.string().required(),
+    })
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.custom({ entry: './resolvers/on-room-event.js' })),
+
   submitDeploy: a
     .mutation()
     .arguments({
@@ -66,6 +111,7 @@ const schema = a.schema({
       placementsJson: a.string().required(),
       elapsedSec: a.integer().required(),
       failedDeploys: a.integer().required(),
+      roomCode: a.string(),
     })
     .returns(a.ref('DeployResult'))
     .authorization((allow) => [allow.authenticated()])

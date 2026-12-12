@@ -10,6 +10,7 @@ function createCanvasTexture(
   if (scene.textures.exists(key)) return
   const canvasTex = scene.textures.createCanvas(key, width, height)
   if (!canvasTex) return
+  canvasTex.setFilter(Phaser.Textures.FilterMode.NEAREST)
   const ctx = canvasTex.getContext()
   ctx.imageSmoothingEnabled = false
   draw(ctx)

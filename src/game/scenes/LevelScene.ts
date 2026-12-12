@@ -1,9 +1,20 @@
 import Phaser from 'phaser'
+import { COOP_PINGS, type CoopEvent, type CoopMember } from '../../../shared/coop-protocol'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { timeLimitFor } from '../../../shared/scoring'
 import { gameAudio } from '../audio'
 import { HintOrbManager } from '../entities/HintOrb'
-import { gameEvents, type DeployResultPayload, type LoadLevelPayload } from '../events'
+import { gameEvents, type CoopRegistryContext, type DeployResultPayload, type LoadLevelPayload } from '../events'
+import {
+  DIAGRAM,
+  LEFT_BAY,
+  PAD_POS,
+  RIGHT_BAY,
+  SOCKET_SIZE,
+  WORLD,
+  computeDiagramLayout,
+  computeWarehouseCardsLayout,
+} from '../layout-engine'
 
 interface SlotState {
   slotId: string
@@ -11,6 +22,7 @@ interface SlotState {
   py: number
   cardId: string | null
   box: Phaser.GameObjects.Rectangle
+  led: Phaser.GameObjects.Arc
   emptyMark: Phaser.GameObjects.Text
   placedTile: Phaser.GameObjects.Rectangle | null
   placedIcon: Phaser.GameObjects.Image | null
@@ -28,8 +40,33 @@ interface CardState {
   x: number
   y: number
   placedIn: string | null
+  heldByUserId: string | null
   container: Phaser.GameObjects.Container
   bg: Phaser.GameObjects.Rectangle
+}
+
+interface RemotePlayerState {
+  userId: string
+  nickname: string
+  color: string
+  skin: string
+  x: number
+  y: number
+  targetX: number
+  targetY: number
+  vx: number
+  vy: number
+  heldCardId: string | null
+  heldServiceId: string | null
+  walkTimer: number
+  walkFrame: number
+  pingTimerMs: number
+  container: Phaser.GameObjects.Container
+  ring: Phaser.GameObjects.Image
+  sprite: Phaser.GameObjects.Image
+  nameText: Phaser.GameObjects.Text
+  heldBadge: Phaser.GameObjects.Text
+  pingBubble: Phaser.GameObjects.Text
 }
 
 interface EdgePulse {
@@ -55,13 +92,12 @@ const CATEGORY_COLORS: Record<string, number> = {
 
 const VALID_SKINS = new Set(['cody', 'kiro', 'gopher', 'ferris'])
 
-const DIAGRAM = { x: 284, y: 92, w: 712, h: 454 }
-const PAD_POS = { x: 640, y: 632 }
-const SPEED = 215
-const PICKUP_RADIUS = 56
+const SPEED = 225
+const PICKUP_RADIUS = 58
 const PLACE_HOLD_TIME = 0.6
 const DEPLOY_HOLD_TIME = 1.0
-const DEPLOY_RADIUS = 76
+const DEPLOY_RADIUS = 80
+const FONT_UI = '"Space Grotesk", system-ui, sans-serif'
 
 function parseHexColor(color: string): number {
   const cleaned = color.replace('#', '')
@@ -85,7 +121,22 @@ export class LevelScene extends Phaser.Scene {
   private playerRing!: Phaser.GameObjects.Image
   private playerNameText!: Phaser.GameObjects.Text
   private playerAura!: Phaser.GameObjects.Arc
+  private localPingBubble!: Phaser.GameObjects.Text
+  private localPingTimerMs = 0
   private activeSkin = 'cody'
+  private activeNickname = 'Arquitecto'
+  private activeColor = '#38e59d'
+  private localVx = 0
+  private localVy = 0
+
+  private coopContext: CoopRegistryContext | null = null
+  private remotePlayers: Map<string, RemotePlayerState> = new Map()
+  private moveSyncTimerMs = 0
+  private lastSentX = -999
+  private lastSentY = -999
+  private lastSentVx = 0
+  private lastSentVy = 0
+  private lastSentHeldCardId: string | null = null
 
   private launchPad!: Phaser.GameObjects.Image
   private rocketSprite!: Phaser.GameObjects.Image
@@ -125,6 +176,10 @@ export class LevelScene extends Phaser.Scene {
     DOWN: Phaser.Input.Keyboard.Key
     LEFT: Phaser.Input.Keyboard.Key
     RIGHT: Phaser.Input.Keyboard.Key
+    ONE: Phaser.Input.Keyboard.Key
+    TWO: Phaser.Input.Keyboard.Key
+    THREE: Phaser.Input.Keyboard.Key
+    FOUR: Phaser.Input.Keyboard.Key
   }
 
   private isAlive(): boolean {
@@ -169,9 +224,11 @@ export class LevelScene extends Phaser.Scene {
       if (wrongSet.has(slot.slotId)) {
         slot.box.setFillStyle(0x4a1224)
         slot.box.setStrokeStyle(3, 0xff3b6b)
+        slot.led.setFillStyle(0xff3b6b)
       } else {
         slot.box.setFillStyle(0x113d2e)
         slot.box.setStrokeStyle(3, 0x38e59d)
+        slot.led.setFillStyle(0x38e59d)
         this.spawnSparkles(slot.px, slot.py, 0x38e59d)
       }
     }
@@ -209,6 +266,9 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.off('DEPLOY_RESULT', this.onDeployResult)
     gameEvents.off('DEPLOY_ERROR', this.onDeployError)
     gameEvents.off('SET_INPUT_PAUSED', this.onSetInputPaused)
+    gameEvents.off('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
+    gameEvents.off('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
+    this.remotePlayers.clear()
     this.hintOrbManager?.destroyAll()
     this.hintOrbManager = null
     if (this.input?.keyboard) {
@@ -248,6 +308,15 @@ export class LevelScene extends Phaser.Scene {
     this.activeNearSlot = null
     this.lastPrompt = ''
     this.eWasDown = false
+    this.localPingTimerMs = 0
+    this.localVx = 0
+    this.localVy = 0
+    this.moveSyncTimerMs = 0
+    this.lastSentX = -999
+    this.lastSentY = -999
+    this.lastSentHeldCardId = null
+    this.remotePlayers.clear()
+    this.coopContext = (this.registry.get('coopContext') as CoopRegistryContext | null | undefined) ?? null
 
     this.drawFloorAndBays()
     this.drawDiagram()
@@ -262,9 +331,29 @@ export class LevelScene extends Phaser.Scene {
     const unlocked = (this.registry.get('unlockedHintIds') as string[] | undefined) ?? []
     this.hintOrbManager = new HintOrbManager(this, this.levelPublic, this.catalog, unlocked)
 
-    gameEvents.emit('SLOTS_UPDATED', { filled: 0, total: this.levelPublic.slots.length })
+    if (this.coopContext) {
+      for (const hint of this.coopContext.initialHints) {
+        if (!unlocked.includes(hint.hintId)) {
+          unlocked.push(hint.hintId)
+        }
+      }
+      for (const [slotId, cardId] of Object.entries(this.coopContext.initialPlacements)) {
+        const card = this.cardStates.find((c) => c.cardId === cardId)
+        const slot = this.slotStates.find((s) => s.slotId === slotId)
+        if (card && slot) {
+          this.placeCardInSlot(card, slot, true)
+        }
+      }
+      this.syncRemoteMembers(this.coopContext.members, this.coopContext.localUserId)
+    }
+
+    gameEvents.emit('SLOTS_UPDATED', { filled: Object.keys(this.placements).length, total: this.levelPublic.slots.length })
     gameEvents.emit('LEVEL_TIMER_TICK', { elapsed: 0, remaining: this.timeLimit, limit: this.timeLimit })
-    this.emitPrompt('Explora con WASD/Flechas · Recoge un cartucho [E] · Toca orbes dorados con tarjeta en mano')
+    this.emitPrompt(
+      this.coopContext
+        ? 'Co-op activo: WASD moverse · [E] recoger/colocar · [1-4] Ping rápido · Pistas compartidas'
+        : 'Explora con WASD/Flechas · Recoge un cartucho [E] · Toca orbes dorados con tarjeta en mano',
+    )
 
     gameEvents.on('LOAD_LEVEL', this.onLoadLevel)
     gameEvents.on('PLAYER_PROFILE_UPDATED', this.onProfileUpdated)
@@ -272,6 +361,8 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.on('DEPLOY_RESULT', this.onDeployResult)
     gameEvents.on('DEPLOY_ERROR', this.onDeployError)
     gameEvents.on('SET_INPUT_PAUSED', this.onSetInputPaused)
+    gameEvents.on('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
+    gameEvents.on('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown)
     this.events.once(Phaser.Scenes.Events.DESTROY, this.onShutdown)
   }
@@ -279,35 +370,50 @@ export class LevelScene extends Phaser.Scene {
   // ─── Drawing ───────────────────────────────────────────────────────────────
 
   private drawFloorAndBays(): void {
-    this.add.tileSprite(640, 360, 1280, 720, 'floor-tile').setDepth(0)
+    this.add.tileSprite(WORLD.width / 2, WORLD.height / 2, WORLD.width, WORLD.height, 'floor-tile').setDepth(0)
 
-    // Bahías laterales de almacén donde descansan los servicios AWS
+    // Bahías laterales de almacén donde descansan los servicios AWS (1 columna ancha, 0% encimado)
     const bayStyle = { fill: 0x171226, stroke: 0x4c3f75 }
-    this.add.rectangle(138, 355, 244, 558, bayStyle.fill, 0.85).setStrokeStyle(3, bayStyle.stroke).setDepth(2)
-    this.add.rectangle(1142, 355, 244, 558, bayStyle.fill, 0.85).setStrokeStyle(3, bayStyle.stroke).setDepth(2)
+    this.add
+      .rectangle(LEFT_BAY.x + LEFT_BAY.w / 2, LEFT_BAY.y + LEFT_BAY.h / 2, LEFT_BAY.w, LEFT_BAY.h, bayStyle.fill, 0.88)
+      .setStrokeStyle(3, bayStyle.stroke)
+      .setDepth(2)
+    this.add
+      .rectangle(
+        RIGHT_BAY.x + RIGHT_BAY.w / 2,
+        RIGHT_BAY.y + RIGHT_BAY.h / 2,
+        RIGHT_BAY.w,
+        RIGHT_BAY.h,
+        bayStyle.fill,
+        0.88,
+      )
+      .setStrokeStyle(3, bayStyle.stroke)
+      .setDepth(2)
 
     this.add
-      .text(138, 86, 'ALMACÉN OESTE', {
+      .text(LEFT_BAY.centerX, LEFT_BAY.y + 18, 'ALMACÉN OESTE', {
         fontFamily: 'Space Mono, monospace',
-        fontSize: '10px',
+        fontSize: '11px',
         color: '#ffd166',
         fontStyle: 'bold',
       })
+      .setResolution(2)
       .setOrigin(0.5, 0.5)
       .setDepth(4)
 
     this.add
-      .text(1142, 86, 'ALMACÉN ESTE', {
+      .text(RIGHT_BAY.centerX, RIGHT_BAY.y + 18, 'ALMACÉN ESTE', {
         fontFamily: 'Space Mono, monospace',
-        fontSize: '10px',
+        fontSize: '11px',
         color: '#ffd166',
         fontStyle: 'bold',
       })
+      .setResolution(2)
       .setOrigin(0.5, 0.5)
       .setDepth(4)
 
     // Franja de precaución espacial para la zona del cohete DEPLOY
-    this.add.tileSprite(640, 566, 280, 10, 'hazard-stripe').setDepth(4)
+    this.add.tileSprite(PAD_POS.x, DIAGRAM.y + DIAGRAM.h + 18, 300, 10, 'hazard-stripe').setDepth(4)
   }
 
   private drawDiagram(): void {
@@ -335,73 +441,54 @@ export class LevelScene extends Phaser.Scene {
 
     // Cuadrícula blueprint técnica
     const grid = this.add.graphics().setDepth(6)
-    grid.lineStyle(1, 0x1d355e, 0.65)
-    for (let gx = DIAGRAM.x + 24; gx < DIAGRAM.x + DIAGRAM.w; gx += 24) {
+    grid.lineStyle(1, 0x1d355e, 0.6)
+    for (let gx = DIAGRAM.x + 28; gx < DIAGRAM.x + DIAGRAM.w; gx += 28) {
       grid.lineBetween(gx, DIAGRAM.y, gx, DIAGRAM.y + DIAGRAM.h)
     }
-    for (let gy = DIAGRAM.y + 24; gy < DIAGRAM.y + DIAGRAM.h; gy += 24) {
+    for (let gy = DIAGRAM.y + 28; gy < DIAGRAM.y + DIAGRAM.h; gy += 28) {
       grid.lineBetween(DIAGRAM.x, gy, DIAGRAM.x + DIAGRAM.w, gy)
     }
 
-    // Placa metálica del blueprint
+    // Placa metálica del blueprint (superior izquierda)
     this.add
-      .rectangle(DIAGRAM.x + 138, DIAGRAM.y + 18, 232, 22, 0x241e3b, 0.98)
+      .rectangle(DIAGRAM.x + 136, DIAGRAM.y + 24, 244, 26, 0x241e3b, 0.98)
       .setStrokeStyle(2, 0xffd166)
       .setDepth(14)
     this.add
-      .text(DIAGRAM.x + 30, DIAGRAM.y + 18, 'MISSION BLUEPRINT · US-EAST-1', {
+      .text(DIAGRAM.x + 24, DIAGRAM.y + 24, 'MISSION BLUEPRINT · US-EAST-1', {
         fontFamily: 'Space Mono, monospace',
-        fontSize: '10px',
+        fontSize: '10.5px',
         color: '#ffd166',
         fontStyle: 'bold',
       })
+      .setResolution(2)
       .setOrigin(0, 0.5)
       .setDepth(15)
 
     // Historia/objetivo sobre el diagrama
     this.add
-      .text(DIAGRAM.x + DIAGRAM.w / 2, DIAGRAM.y - 12, this.levelPublic.story, {
-        fontFamily: 'Space Mono, monospace',
-        fontSize: '11px',
+      .text(DIAGRAM.x + DIAGRAM.w / 2, DIAGRAM.y - 10, this.levelPublic.story, {
+        fontFamily: FONT_UI,
+        fontSize: '13px',
+        fontStyle: 'bold',
         color: '#f7f0e1',
-        wordWrap: { width: 700 },
+        wordWrap: { width: DIAGRAM.w - 20 },
         align: 'center',
       })
+      .setResolution(2)
       .setOrigin(0.5, 1)
       .setDepth(15)
 
-    const slotPositions: Record<string, { px: number; py: number }> = {}
-    const innerPadX = 66
-    const innerPadY = 58
-    for (const slot of this.levelPublic.slots) {
-      const px = Math.round(DIAGRAM.x + innerPadX + slot.x * (DIAGRAM.w - innerPadX * 2))
-      const py = Math.round(DIAGRAM.y + innerPadY + slot.y * (DIAGRAM.h - innerPadY * 2))
-      slotPositions[slot.id] = { px, py }
-    }
+    const layout = computeDiagramLayout(this.levelPublic)
 
-    // Trazas PCB ortogonales entre nodos
+    // Trazas PCB ortogonales entre nodos + vías en esquinas + etiquetas sin colisión
     const edgeGraphics = this.add.graphics().setDepth(10)
-    edgeGraphics.lineStyle(3, 0xffd166, 0.65)
 
-    this.levelPublic.edges.forEach((edge, idx) => {
-      const from = slotPositions[edge.from]
-      const to = slotPositions[edge.to]
-      if (!from || !to) return
+    layout.edges.forEach((edge, idx) => {
+      const pts = edge.points
+      if (pts.length < 2) return
 
-      const midX = Math.round((from.px + to.px) / 2)
-      const pts =
-        Math.abs(from.px - to.px) < 12 || Math.abs(from.py - to.py) < 12
-          ? [
-              { x: from.px, y: from.py },
-              { x: to.px, y: to.py },
-            ]
-          : [
-              { x: from.px, y: from.py },
-              { x: midX, y: from.py },
-              { x: midX, y: to.py },
-              { x: to.px, y: to.py },
-            ]
-
+      edgeGraphics.lineStyle(2.5, 0xffd166, 0.68)
       edgeGraphics.beginPath()
       edgeGraphics.moveTo(pts[0]!.x, pts[0]!.y)
       for (let i = 1; i < pts.length; i++) {
@@ -409,38 +496,42 @@ export class LevelScene extends Phaser.Scene {
       }
       edgeGraphics.strokePath()
 
-      const prevPt = pts[pts.length - 2]!
-      const endPt = pts[pts.length - 1]!
-      const angle = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x)
-      const arrowBack = 38
-      const ax = endPt.x - Math.cos(angle) * arrowBack
-      const ay = endPt.y - Math.sin(angle) * arrowBack
+      // Pads circulares tipo PCB en quiebres intermedios
+      edgeGraphics.fillStyle(0xffd166, 0.85)
+      for (let i = 1; i < pts.length - 1; i++) {
+        edgeGraphics.fillCircle(pts[i]!.x, pts[i]!.y, 3)
+      }
+
+      const ax = edge.arrowTip.x - Math.cos(edge.arrowAngle) * 3
+      const ay = edge.arrowTip.y - Math.sin(edge.arrowAngle) * 3
       edgeGraphics.fillStyle(0x38e59d, 1)
       edgeGraphics.fillTriangle(
         ax,
         ay,
-        ax - Math.cos(angle - 0.5) * 9,
-        ay - Math.sin(angle - 0.5) * 9,
-        ax - Math.cos(angle + 0.5) * 9,
-        ay - Math.sin(angle + 0.5) * 9,
+        ax - Math.cos(edge.arrowAngle - 0.52) * 9,
+        ay - Math.sin(edge.arrowAngle - 0.52) * 9,
+        ax - Math.cos(edge.arrowAngle + 0.52) * 9,
+        ay - Math.sin(edge.arrowAngle + 0.52) * 9,
       )
 
-      if (edge.label) {
-        const lx = pts.length === 2 ? (from.px + to.px) / 2 : midX
-        const ly = (from.py + to.py) / 2
+      if (edge.label && edge.labelPos && edge.labelRect) {
         this.add
-          .text(lx, ly, edge.label, {
-            fontFamily: 'Space Mono, monospace',
-            fontSize: '10px',
+          .rectangle(edge.labelPos.x, edge.labelPos.y, edge.labelRect.w, edge.labelRect.h, 0x130e24, 0.96)
+          .setStrokeStyle(1.5, 0x4c3f75)
+          .setDepth(12)
+        this.add
+          .text(edge.labelPos.x, edge.labelPos.y, edge.label, {
+            fontFamily: FONT_UI,
+            fontSize: '10.5px',
+            fontStyle: 'bold',
             color: '#ffd166',
-            backgroundColor: '#1b162d',
-            padding: { x: 5, y: 2 },
           })
+          .setResolution(2)
           .setOrigin(0.5, 0.5)
           .setDepth(13)
       }
 
-      const pulseDot = this.add.circle(from.px, from.py, 4, 0x38e59d).setDepth(11)
+      const pulseDot = this.add.circle(pts[0]!.x, pts[0]!.y, 3.5, 0x38e59d).setDepth(11)
       this.edgePulses.push({
         points: pts,
         dot: pulseDot,
@@ -449,46 +540,101 @@ export class LevelScene extends Phaser.Scene {
       })
     })
 
-    // Sockets de arquitectura AWS
-    for (const slot of this.levelPublic.slots) {
-      const { px, py } = slotPositions[slot.id]!
+    // Sockets hardware estilizados AWS (0% solapamiento)
+    const cornerGfx = this.add.graphics().setDepth(21)
 
-      const box = this.add.rectangle(px, py, 64, 64, 0x1b162d).setDepth(20)
-      box.setStrokeStyle(3, 0xb8aacf)
+    for (const slotLayout of layout.slots) {
+      const { px, py, slotId, index, role, roleRect } = slotLayout
+      const w = SOCKET_SIZE.w
+      const h = SOCKET_SIZE.h
+
+      // Sombra proyectada y chasis exterior
+      this.add.rectangle(px + 3, py + 4, w, h, 0x070510, 0.85).setDepth(19)
+      const box = this.add.rectangle(px, py, w, h, 0x17122b).setDepth(20)
+      box.setStrokeStyle(2.5, 0x625299)
+
+      // Bahía interior hundida + barra superior técnica
+      this.add.rectangle(px, py + 4, w - 12, h - 18, 0x0b152b).setStrokeStyle(1, 0x324670).setDepth(20)
+      this.add.rectangle(px, py - h / 2 + 7, w - 6, 11, 0x241e3b).setDepth(20)
+
+      // 4 escuadras técnicas doradas en las esquinas
+      const left = px - w / 2
+      const right = px + w / 2
+      const top = py - h / 2
+      const bottom = py + h / 2
+      const arm = 7
+      cornerGfx.lineStyle(2, 0xffd166, 0.95)
+      // sup-izq
+      cornerGfx.lineBetween(left, top + arm, left, top)
+      cornerGfx.lineBetween(left, top, left + arm, top)
+      // sup-der
+      cornerGfx.lineBetween(right - arm, top, right, top)
+      cornerGfx.lineBetween(right, top, right, top + arm)
+      // inf-izq
+      cornerGfx.lineBetween(left, bottom - arm, left, bottom)
+      cornerGfx.lineBetween(left, bottom, left + arm, bottom)
+      // inf-der
+      cornerGfx.lineBetween(right - arm, bottom, right, bottom)
+      cornerGfx.lineBetween(right, bottom, right, bottom - arm)
+
+      // Badge numérico N-01 + LED de estado
+      this.add
+        .text(px - w / 2 + 7, py - h / 2 + 7, `N-${String(index + 1).padStart(2, '0')}`, {
+          fontFamily: 'Space Mono, monospace',
+          fontSize: '8.5px',
+          color: '#b8aacf',
+          fontStyle: 'bold',
+        })
+        .setResolution(2)
+        .setOrigin(0, 0.5)
+        .setDepth(21)
+
+      const led = this.add.circle(px + w / 2 - 9, py - h / 2 + 7, 3, 0xffd166).setDepth(21)
 
       const emptyMark = this.add
-        .text(px, py, '[ ? ]', {
+        .text(px, py + 5, '+', {
           fontFamily: 'Space Mono, monospace',
-          fontSize: '13px',
+          fontSize: '18px',
           color: '#ffd166',
           fontStyle: 'bold',
         })
+        .setResolution(2)
         .setOrigin(0.5, 0.5)
         .setDepth(21)
 
+      // Placa de rol con posición libre calculada por layout-engine
+      const roleCenterX = roleRect.x + roleRect.w / 2
+      const roleCenterY = roleRect.y + roleRect.h / 2
+      this.add
+        .rectangle(roleCenterX, roleCenterY, roleRect.w, roleRect.h, 0x120d22, 0.96)
+        .setStrokeStyle(1.5, 0x4c3f75)
+        .setDepth(22)
+
       const roleText = this.add
-        .text(px, py + 38, slot.role, {
-          fontFamily: 'Space Mono, monospace',
-          fontSize: '10px',
+        .text(roleCenterX, roleCenterY, role, {
+          fontFamily: FONT_UI,
+          fontSize: '10.5px',
+          fontStyle: 'bold',
           color: '#f7f0e1',
-          backgroundColor: 'rgba(18, 14, 30, 0.92)',
-          padding: { x: 5, y: 2 },
-          wordWrap: { width: 138 },
+          wordWrap: { width: roleRect.w - 10 },
           align: 'center',
+          lineSpacing: 1,
         })
-        .setOrigin(0.5, 0)
+        .setResolution(2)
+        .setOrigin(0.5, 0.5)
         .setDepth(23)
 
-      const placeArc = this.add.arc(px, py, 41, 270, 270, false, 0x38e59d, 0).setDepth(80)
+      const placeArc = this.add.arc(px, py, 43, 270, 270, false, 0x38e59d, 0).setDepth(80)
       placeArc.setStrokeStyle(4, 0x38e59d)
       placeArc.setAlpha(0)
 
       this.slotStates.push({
-        slotId: slot.id,
+        slotId,
         px,
         py,
         cardId: null,
         box,
+        led,
         emptyMark,
         placedTile: null,
         placedIcon: null,
@@ -500,92 +646,76 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private spawnCards(): void {
-    const cards = this.levelPublic.cards
-    const leftCount = Math.ceil(cards.length / 2)
-    const rightCount = cards.length - leftCount
+    const warehouseItems = computeWarehouseCardsLayout(this.levelPublic.cards, this.levelPublic.id)
 
-    let seed = 0
-    for (let i = 0; i < this.levelPublic.id.length; i++) {
-      seed = (seed * 31 + this.levelPublic.id.charCodeAt(i)) >>> 0
-    }
-    const nextRand = (): number => {
-      seed = (seed * 1664525 + 1013904223) >>> 0
-      return seed / 0x100000000
-    }
+    for (const item of warehouseItems) {
+      const { cardId, serviceId, x, y, w, h } = item
+      const service = this.catalog.get(serviceId)
+      const serviceName = service?.name ?? serviceId
+      const category = service?.category ?? 'computo'
+      const categoryColor = CATEGORY_COLORS[category] ?? 0xff6b2b
 
-    const shuffled = [...cards]
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(nextRand() * (i + 1))
-      const tmp = shuffled[i]!
-      shuffled[i] = shuffled[j]!
-      shuffled[j] = tmp
-    }
+      // Tarjeta cartucho hardware ancha con icono AWS limpio y texto legible Space Grotesk
+      const shadow = this.add.rectangle(2, 3, w, h, 0x070510, 0.85)
+      const bg = this.add.rectangle(0, 0, w, h, 0x1d1734).setStrokeStyle(2, categoryColor)
+      const accentBar = this.add.rectangle(-w / 2 + 4, 0, 6, h - 4, categoryColor)
+      const iconBoxSize = h >= 52 ? 36 : 32
+      const iconX = -w / 2 + 30
+      const iconBacking = this.add
+        .rectangle(iconX, 0, iconBoxSize, iconBoxSize, 0xf7f0e1)
+        .setStrokeStyle(1.5, 0x090612)
 
-    const computePos = (sideIndex: number, sideTotal: number, isLeft: boolean): { x: number; y: number } => {
-      const cols = sideTotal > 6 ? 2 : 1
-      const col = sideIndex % cols
-      const row = Math.floor(sideIndex / cols)
-      const rows = Math.ceil(sideTotal / cols)
-
-      const baseX = isLeft ? (cols === 1 ? 138 : col === 0 ? 78 : 198) : cols === 1 ? 1142 : col === 0 ? 1082 : 1202
-      const minY = 128
-      const maxY = 588
-      const stepY = rows > 1 ? (maxY - minY) / (rows - 1) : 0
-      const baseY = rows > 1 ? minY + row * stepY : 345
-
-      return {
-        x: Math.round(baseX + (nextRand() - 0.5) * 6),
-        y: Math.round(baseY + (nextRand() - 0.5) * 6),
-      }
-    }
-
-    shuffled.forEach((card, idx) => {
-      const isLeft = idx < leftCount
-      const sideIndex = isLeft ? idx : idx - leftCount
-      const sideTotal = isLeft ? leftCount : rightCount
-      const { x, y } = computePos(sideIndex, sideTotal, isLeft)
-
-      const service = this.catalog.get(card.serviceId)
-      const serviceName = service?.name ?? card.serviceId
-      const categoryColor = CATEGORY_COLORS[service?.category ?? 'computo'] ?? 0xff6b2b
-
-      // Tarjeta estilo cartucho de hardware con fondo crema para contraste del SVG AWS
-      const bg = this.add.rectangle(0, 0, 114, 48, 0x241e3b).setStrokeStyle(2, categoryColor)
-      const topBar = this.add.rectangle(0, -20, 114, 7, categoryColor)
-      const iconBacking = this.add.rectangle(-34, 3, 32, 32, 0xf7f0e1).setStrokeStyle(1, 0x090612)
+      const labelX = iconX + iconBoxSize / 2 + 10
+      const labelY = h >= 54 ? -6 : 0
       const label = this.add
-        .text(-13, 3, serviceName, {
-          fontFamily: 'Space Mono, monospace',
-          fontSize: '9px',
+        .text(labelX, labelY, serviceName, {
+          fontFamily: FONT_UI,
+          fontSize: h >= 52 ? '12.5px' : '11.5px',
           color: '#f7f0e1',
           fontStyle: 'bold',
-          wordWrap: { width: 66 },
+          wordWrap: { width: w - 68 },
           align: 'left',
+          lineSpacing: 1,
         })
+        .setResolution(2)
         .setOrigin(0, 0.5)
 
-      const children: Phaser.GameObjects.GameObject[] = [bg, topBar, iconBacking, label]
-      const iconKey = `aws-${card.serviceId}`
+      const children: Phaser.GameObjects.GameObject[] = [shadow, bg, accentBar, iconBacking, label]
+      if (h >= 54) {
+        const catTag = this.add
+          .text(labelX, 14, category.toUpperCase(), {
+            fontFamily: 'Space Mono, monospace',
+            fontSize: '8.5px',
+            color: '#b8aacf',
+          })
+          .setResolution(2)
+          .setOrigin(0, 0.5)
+        children.push(catTag)
+      }
+
+      const iconKey = `aws-${serviceId}`
       if (this.textures.exists(iconKey)) {
-        const icon = this.add.image(-34, 3, iconKey).setDisplaySize(26, 26)
+        const iconSize = h >= 52 ? 30 : 26
+        const icon = this.add.image(iconX, 0, iconKey).setDisplaySize(iconSize, iconSize)
         children.push(icon)
       }
 
       const container = this.add.container(x, y, children).setDepth(30)
 
       this.cardStates.push({
-        cardId: card.cardId,
-        serviceId: card.serviceId,
+        cardId,
+        serviceId,
         serviceName,
-        category: service?.category ?? 'computo',
+        category,
         categoryColor,
         x,
         y,
         placedIn: null,
+        heldByUserId: null,
         container,
         bg,
       })
-    })
+    }
   }
 
   private createLaunchPad(): void {
@@ -653,27 +783,49 @@ export class LevelScene extends Phaser.Scene {
     this.playerSprite = this.add.image(0, 0, `char-${this.activeSkin}-0`).setScale(1.55)
     this.playerNameText = this.add
       .text(0, -32, profile.nickname, {
-        fontFamily: 'Space Mono, monospace',
-        fontSize: '12px',
+        fontFamily: FONT_UI,
+        fontSize: '13px',
         color: '#f7f0e1',
         fontStyle: 'bold',
         stroke: '#120e1e',
         strokeThickness: 4,
       })
+      .setResolution(2)
       .setOrigin(0.5, 1)
 
+    this.localPingBubble = this.add
+      .text(0, -64, '', {
+        fontFamily: FONT_UI,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#120e1e',
+        backgroundColor: '#ffd166',
+        padding: { x: 8, y: 3 },
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 1)
+      .setVisible(false)
+
     this.playerContainer = this.add
-      .container(640, 520, [this.playerAura, this.playerRing, this.playerSprite, this.playerNameText])
+      .container(PAD_POS.x, PAD_POS.y - 108, [
+        this.playerAura,
+        this.playerRing,
+        this.playerSprite,
+        this.playerNameText,
+        this.localPingBubble,
+      ])
       .setDepth(60)
 
     this.interactPromptText = this.add
-      .text(640, 470, '', {
-        fontFamily: 'Space Mono, monospace',
-        fontSize: '11px',
+      .text(PAD_POS.x, PAD_POS.y - 154, '', {
+        fontFamily: FONT_UI,
+        fontSize: '12px',
+        fontStyle: 'bold',
         color: '#ffd166',
         backgroundColor: '#1b162d',
-        padding: { x: 6, y: 2 },
+        padding: { x: 8, y: 3 },
       })
+      .setResolution(2)
       .setOrigin(0.5, 1)
       .setDepth(85)
       .setVisible(false)
@@ -684,6 +836,8 @@ export class LevelScene extends Phaser.Scene {
   private applyPlayerAppearance(nickname: string, color: string, skin: string): void {
     if (!this.playerSprite || !this.isAlive()) return
     this.activeSkin = normalizeSkin(skin)
+    this.activeNickname = nickname
+    this.activeColor = color
     const tint = parseHexColor(color)
     this.playerRing.setTint(tint)
     this.playerNameText.setText(nickname)
@@ -691,7 +845,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private setupInput(): void {
-    this.keys = this.input.keyboard!.addKeys('W,A,S,D,E,Q,UP,DOWN,LEFT,RIGHT') as typeof this.keys
+    this.keys = this.input.keyboard!.addKeys('W,A,S,D,E,Q,UP,DOWN,LEFT,RIGHT,ONE,TWO,THREE,FOUR') as typeof this.keys
   }
 
   // ─── Update ────────────────────────────────────────────────────────────────
@@ -699,6 +853,14 @@ export class LevelScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     if (!this.isAlive()) return
     this.updateEdgePulses(delta)
+    this.updateRemotePlayers(delta)
+
+    if (this.localPingTimerMs > 0) {
+      this.localPingTimerMs -= delta
+      if (this.localPingTimerMs <= 0) {
+        this.localPingBubble.setVisible(false)
+      }
+    }
 
     if (this.inputPaused) {
       this.eWasDown = false
@@ -708,6 +870,8 @@ export class LevelScene extends Phaser.Scene {
     this.movePlayer(delta)
     this.updateTimer(delta)
     this.handleInteraction(delta)
+    this.handleCoopPings()
+    this.emitThrottledMove(delta)
     this.updateHeldCardPosition()
     this.updateDeployProgressVisual()
     this.updatePlaceProgressVisual(this.activeNearSlot)
@@ -765,8 +929,10 @@ export class LevelScene extends Phaser.Scene {
       this.playerSprite.setTexture(`char-${this.activeSkin}-0`)
     }
 
-    this.playerContainer.x = Phaser.Math.Clamp(this.playerContainer.x + (vx * SPEED * delta) / 1000, 28, 1252)
-    this.playerContainer.y = Phaser.Math.Clamp(this.playerContainer.y + (vy * SPEED * delta) / 1000, 62, 658)
+    this.localVx = vx
+    this.localVy = vy
+    this.playerContainer.x = Phaser.Math.Clamp(this.playerContainer.x + (vx * SPEED * delta) / 1000, 28, WORLD.width - 28)
+    this.playerContainer.y = Phaser.Math.Clamp(this.playerContainer.y + (vy * SPEED * delta) / 1000, 62, WORLD.height - 62)
   }
 
   private updateTimer(delta: number): void {
@@ -806,10 +972,12 @@ export class LevelScene extends Phaser.Scene {
     const py = this.playerContainer.y
 
     if (Phaser.Input.Keyboard.JustDown(k.Q) && this.heldCard) {
-      this.dropCard(this.heldCard, px, py)
+      const dropped = this.heldCard
+      this.dropCard(dropped, px, py)
       this.heldCard = null
       this.placeProgress = 0
       gameAudio.playDrop()
+      this.emitCoopEvent({ kind: 'CARD_DROP', cardId: dropped.cardId, x: dropped.x, y: dropped.y })
     }
 
     const nearGroundCard = this.nearestCard(px, py, PICKUP_RADIUS)
@@ -821,12 +989,25 @@ export class LevelScene extends Phaser.Scene {
     if (!this.heldCard) {
       if (eJustPressed && nearGroundCard) {
         this.pickUpCard(nearGroundCard)
+        this.emitCoopEvent({
+          kind: 'CARD_PICK',
+          cardId: nearGroundCard.cardId,
+          serviceId: nearGroundCard.serviceId,
+          nickname: this.activeNickname,
+        })
       } else if (eJustPressed && nearSlot && nearSlot.cardId) {
         const placedCard = this.cardStates.find((c) => c.cardId === nearSlot.cardId)
         if (placedCard) {
           this.unplaceCardFromSlot(placedCard, nearSlot)
           gameAudio.playUnplace()
           this.pickUpCard(placedCard, true)
+          this.emitCoopEvent({ kind: 'CARD_UNPLACE', cardId: placedCard.cardId, slotId: nearSlot.slotId })
+          this.emitCoopEvent({
+            kind: 'CARD_PICK',
+            cardId: placedCard.cardId,
+            serviceId: placedCard.serviceId,
+            nickname: this.activeNickname,
+          })
         }
       }
     } else if (!nearDeploy && nearSlot) {
@@ -838,10 +1019,17 @@ export class LevelScene extends Phaser.Scene {
           gameAudio.playPlaceHoldTick(this.placeProgress / PLACE_HOLD_TIME)
         }
         if (this.placeProgress >= PLACE_HOLD_TIME) {
-          this.placeCardInSlot(this.heldCard, nearSlot)
+          const card = this.heldCard
+          const swapped = this.placeCardInSlot(card, nearSlot)
           this.heldCard = null
           this.placeProgress = 0
           this.placeSoundTimer = 0
+          this.emitCoopEvent({
+            kind: 'CARD_PLACE',
+            cardId: card.cardId,
+            slotId: nearSlot.slotId,
+            ...(swapped ? { swappedCardId: swapped.cardId, swapX: swapped.x, swapY: swapped.y } : {}),
+          })
         }
       } else {
         this.placeProgress = 0
@@ -869,6 +1057,7 @@ export class LevelScene extends Phaser.Scene {
           this.deploySoundTimer = 0
           this.rocketSprite.x = PAD_POS.x
           gameAudio.playDeployTrigger()
+          this.emitCoopEvent({ kind: 'DEPLOY_START', triggeredBy: this.activeNickname })
           const snapshot = { ...this.placements }
           const elapsedSec = Math.floor(this.elapsed)
           this.triggerRocketLiftoff(() => {
@@ -950,6 +1139,7 @@ export class LevelScene extends Phaser.Scene {
     this.heldCard = card
     this.placeProgress = 0
     this.placeSoundTimer = 0
+    card.heldByUserId = this.coopContext?.localUserId ?? 'local'
     card.container.setVisible(true)
     card.container.setDepth(70)
     card.container.setScale(0.92)
@@ -960,8 +1150,9 @@ export class LevelScene extends Phaser.Scene {
 
   private unplaceCardFromSlot(card: CardState, slot: SlotState): void {
     slot.cardId = null
-    slot.box.setFillStyle(0x1b162d)
-    slot.box.setStrokeStyle(3, 0xb8aacf)
+    slot.box.setFillStyle(0x17122b)
+    slot.box.setStrokeStyle(2.5, 0x625299)
+    slot.led.setFillStyle(0xffd166)
     slot.emptyMark.setVisible(true)
     slot.placedTile?.destroy()
     slot.placedIcon?.destroy()
@@ -981,62 +1172,71 @@ export class LevelScene extends Phaser.Scene {
     })
   }
 
-  private placeCardInSlot(card: CardState, slot: SlotState): void {
+  private placeCardInSlot(card: CardState, slot: SlotState, silent = false): CardState | null {
+    let swapped: CardState | null = null
     const wasSwap = slot.cardId !== null
     if (wasSwap) {
       const existing = this.cardStates.find((c) => c.cardId === slot.cardId)
       if (existing) {
-        const dropX = Phaser.Math.Clamp(slot.px + 68, 68, 1212)
-        const dropY = Phaser.Math.Clamp(slot.py + 28, 86, 620)
+        const dropX = Phaser.Math.Clamp(slot.px + 68, 72, WORLD.width - 72)
+        const dropY = Phaser.Math.Clamp(slot.py + 28, 86, WORLD.height - 96)
         this.unplaceCardFromSlot(existing, slot)
         this.dropCard(existing, dropX, dropY)
+        swapped = existing
       }
     }
 
     card.x = slot.px
     card.y = slot.py
     card.placedIn = slot.slotId
+    card.heldByUserId = null
     card.container.setVisible(false)
 
     slot.cardId = card.cardId
-    slot.box.setFillStyle(0x241e3b)
+    slot.box.setFillStyle(0x211b3b)
     slot.box.setStrokeStyle(3, card.categoryColor)
+    slot.led.setFillStyle(card.categoryColor)
     slot.emptyMark.setVisible(false)
 
-    slot.placedTile = this.add.rectangle(slot.px, slot.py - 6, 40, 40, 0xf7f0e1).setDepth(21)
+    slot.placedTile = this.add.rectangle(slot.px, slot.py + 2, 34, 34, 0xf7f0e1).setStrokeStyle(1.5, 0x090612).setDepth(21)
     const iconKey = `aws-${card.serviceId}`
     if (this.textures.exists(iconKey)) {
-      slot.placedIcon = this.add.image(slot.px, slot.py - 6, iconKey).setDisplaySize(34, 34).setDepth(22)
+      slot.placedIcon = this.add.image(slot.px, slot.py + 2, iconKey).setDisplaySize(28, 28).setDepth(22)
     }
     slot.placedLabel = this.add
-      .text(slot.px, slot.py + 22, card.serviceName.slice(0, 14), {
-        fontFamily: 'Space Mono, monospace',
-        fontSize: '8px',
+      .text(slot.px, slot.py + 24, card.serviceName.slice(0, 15), {
+        fontFamily: FONT_UI,
+        fontSize: '9px',
         color: '#ffd166',
         fontStyle: 'bold',
       })
+      .setResolution(2)
       .setOrigin(0.5, 0.5)
       .setDepth(22)
 
     this.placements[slot.slotId] = card.cardId
-    if (wasSwap) {
-      gameAudio.playSlotSwap()
-    } else {
-      gameAudio.playPlaceSlot(card.category)
+    if (!silent) {
+      if (wasSwap) {
+        gameAudio.playSlotSwap()
+      } else {
+        gameAudio.playPlaceSlot(card.category)
+      }
+      this.spawnSparkles(slot.px, slot.py, card.categoryColor)
     }
-    this.spawnSparkles(slot.px, slot.py, card.categoryColor)
 
     gameEvents.emit('SLOTS_UPDATED', {
       filled: Object.keys(this.placements).length,
       total: this.levelPublic.slots.length,
     })
+    return swapped
   }
 
   private dropCard(card: CardState, x: number, y: number): void {
-    const cx = Phaser.Math.Clamp(x, 68, 1212)
-    const cy = Phaser.Math.Clamp(y, 86, 620)
+    const cx = Phaser.Math.Clamp(x, 76, WORLD.width - 76)
+    const cy = Phaser.Math.Clamp(y, 92, WORLD.height - 96)
     card.x = cx
     card.y = cy
+    card.heldByUserId = null
     card.container.setVisible(true)
     card.container.setPosition(cx, cy)
     card.container.setScale(1)
@@ -1098,14 +1298,368 @@ export class LevelScene extends Phaser.Scene {
 
     for (const card of this.cardStates) {
       if (card.placedIn !== null) continue
+      if (card.heldByUserId !== null) continue
       if (this.heldCard && card.cardId === this.heldCard.cardId) continue
-      const dist = Math.hypot(px - card.x, py - card.y)
+      const dx = Math.max(0, Math.abs(px - card.x) - 64)
+      const dy = Math.max(0, Math.abs(py - card.y) - 10)
+      const dist = Math.hypot(dx, dy)
       if (dist < bestDist) {
         bestDist = dist
         best = card
       }
     }
     return best
+  }
+
+  // ─── Co-op Multiplayer ────────────────────────────────────────────────────
+
+  private emitCoopEvent(event: CoopEvent): void {
+    if (!this.coopContext) return
+    gameEvents.emit('COOP_LOCAL_EVENT', { event })
+  }
+
+  private handleCoopPings(): void {
+    if (!this.coopContext) return
+    const k = this.keys
+    let pingText: string | null = null
+    if (Phaser.Input.Keyboard.JustDown(k.ONE)) pingText = COOP_PINGS[0]
+    else if (Phaser.Input.Keyboard.JustDown(k.TWO)) pingText = COOP_PINGS[1]
+    else if (Phaser.Input.Keyboard.JustDown(k.THREE)) pingText = COOP_PINGS[2]
+    else if (Phaser.Input.Keyboard.JustDown(k.FOUR)) pingText = COOP_PINGS[3]
+
+    if (!pingText) return
+    this.localPingBubble.setText(pingText).setVisible(true)
+    this.localPingTimerMs = 2_600
+    gameAudio.playMenuMove()
+    this.emitCoopEvent({
+      kind: 'PING',
+      text: pingText,
+      x: Math.round(this.playerContainer.x),
+      y: Math.round(this.playerContainer.y),
+      nickname: this.activeNickname,
+    })
+  }
+
+  private emitThrottledMove(delta: number): void {
+    if (!this.coopContext) return
+    this.moveSyncTimerMs += delta
+    if (this.moveSyncTimerMs < 100) return
+    this.moveSyncTimerMs = 0
+
+    const x = Math.round(this.playerContainer.x)
+    const y = Math.round(this.playerContainer.y)
+    const heldCardId = this.heldCard?.cardId ?? null
+    const heldServiceId = this.heldCard?.serviceId ?? null
+
+    const changedPos = Math.hypot(x - this.lastSentX, y - this.lastSentY) > 1.5
+    const changedVel =
+      (this.localVx === 0 && this.lastSentVx !== 0) || (this.localVy === 0 && this.lastSentVy !== 0)
+    const changedCard = heldCardId !== this.lastSentHeldCardId
+
+    if (!changedPos && !changedVel && !changedCard) return
+
+    this.lastSentX = x
+    this.lastSentY = y
+    this.lastSentVx = this.localVx
+    this.lastSentVy = this.localVy
+    this.lastSentHeldCardId = heldCardId
+
+    this.emitCoopEvent({
+      kind: 'MOVE',
+      x,
+      y,
+      vx: this.localVx,
+      vy: this.localVy,
+      skin: this.activeSkin,
+      color: this.activeColor,
+      nickname: this.activeNickname,
+      heldCardId,
+      heldServiceId,
+    })
+  }
+
+  private onCoopMembersUpdated = ({ members, localUserId }: { members: CoopMember[]; localUserId: string }): void => {
+    if (!this.isAlive()) return
+    this.syncRemoteMembers(members, localUserId)
+  }
+
+  private syncRemoteMembers(members: CoopMember[], localUserId: string): void {
+    const activeRemoteIds = new Set<string>()
+    let spawnOffset = 0
+    for (const member of members) {
+      if (member.userId === localUserId) continue
+      activeRemoteIds.add(member.userId)
+      const existing = this.remotePlayers.get(member.userId)
+      if (!existing) {
+        spawnOffset += 1
+        this.createRemotePlayer(member, PAD_POS.x + spawnOffset * 48, PAD_POS.y - 108)
+      } else {
+        existing.nickname = member.nickname
+        existing.color = member.color
+        existing.skin = normalizeSkin(member.skin)
+        existing.ring.setTint(parseHexColor(member.color))
+        existing.nameText.setText(member.nickname)
+      }
+    }
+
+    for (const [uid, rp] of this.remotePlayers.entries()) {
+      if (!activeRemoteIds.has(uid)) {
+        for (const card of this.cardStates) {
+          if (card.heldByUserId === uid) {
+            this.dropCard(card, rp.x, rp.y)
+          }
+        }
+        rp.container.destroy()
+        this.remotePlayers.delete(uid)
+      }
+    }
+  }
+
+  private createRemotePlayer(member: CoopMember, x: number, y: number): RemotePlayerState {
+    const skin = normalizeSkin(member.skin)
+    const ring = this.add.image(0, 18, 'player-ring').setTint(parseHexColor(member.color))
+    const sprite = this.add.image(0, 0, `char-${skin}-0`).setScale(1.45)
+    const nameText = this.add
+      .text(0, -30, member.nickname, {
+        fontFamily: FONT_UI,
+        fontSize: '12px',
+        color: '#f7f0e1',
+        fontStyle: 'bold',
+        stroke: '#120e1e',
+        strokeThickness: 4,
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 1)
+
+    const heldBadge = this.add
+      .text(0, -48, '', {
+        fontFamily: FONT_UI,
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#ffd166',
+        backgroundColor: '#1b162d',
+        padding: { x: 6, y: 2 },
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 1)
+      .setVisible(false)
+
+    const pingBubble = this.add
+      .text(0, -68, '', {
+        fontFamily: FONT_UI,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#120e1e',
+        backgroundColor: '#38e59d',
+        padding: { x: 8, y: 3 },
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 1)
+      .setVisible(false)
+
+    const container = this.add.container(x, y, [ring, sprite, nameText, heldBadge, pingBubble]).setDepth(58)
+    const state: RemotePlayerState = {
+      userId: member.userId,
+      nickname: member.nickname,
+      color: member.color,
+      skin,
+      x,
+      y,
+      targetX: x,
+      targetY: y,
+      vx: 0,
+      vy: 0,
+      heldCardId: null,
+      heldServiceId: null,
+      walkTimer: 0,
+      walkFrame: 0,
+      pingTimerMs: 0,
+      container,
+      ring,
+      sprite,
+      nameText,
+      heldBadge,
+      pingBubble,
+    }
+    this.remotePlayers.set(member.userId, state)
+    return state
+  }
+
+  private setRemoteHeldBadge(rp: RemotePlayerState, serviceId: string | null): void {
+    if (!serviceId) {
+      rp.heldBadge.setVisible(false)
+      return
+    }
+    const name = this.catalog.get(serviceId)?.name ?? serviceId
+    rp.heldBadge.setText(`📦 ${name.slice(0, 18)}`).setVisible(true)
+  }
+
+  private updateRemotePlayers(delta: number): void {
+    const blend = Math.min(1, delta / 95)
+    for (const rp of this.remotePlayers.values()) {
+      rp.x += (rp.targetX - rp.x) * blend
+      rp.y += (rp.targetY - rp.y) * blend
+      rp.container.setPosition(rp.x, rp.y)
+
+      const moving = Math.hypot(rp.targetX - rp.x, rp.targetY - rp.y) > 2 || rp.vx !== 0 || rp.vy !== 0
+      if (moving) {
+        rp.walkTimer += delta
+        if (rp.walkTimer >= 150) {
+          rp.walkTimer = 0
+          rp.walkFrame = rp.walkFrame === 0 ? 1 : 0
+          rp.sprite.setTexture(`char-${rp.skin}-${rp.walkFrame}`)
+        }
+        if (rp.vx < 0) rp.sprite.setFlipX(true)
+        else if (rp.vx > 0) rp.sprite.setFlipX(false)
+      } else if (rp.walkFrame !== 0) {
+        rp.walkFrame = 0
+        rp.sprite.setTexture(`char-${rp.skin}-0`)
+      }
+
+      if (rp.pingTimerMs > 0) {
+        rp.pingTimerMs -= delta
+        if (rp.pingTimerMs <= 0) {
+          rp.pingBubble.setVisible(false)
+        }
+      }
+    }
+  }
+
+  private onCoopRemoteEvent = ({ senderId, event }: { senderId: string; event: CoopEvent }): void => {
+    if (!this.isAlive()) return
+    if (this.coopContext && senderId === this.coopContext.localUserId) return
+
+    let rp = this.remotePlayers.get(senderId)
+
+    switch (event.kind) {
+      case 'MOVE': {
+        if (!rp) {
+          rp = this.createRemotePlayer(
+            {
+              userId: senderId,
+              nickname: event.nickname,
+              color: event.color,
+              skin: event.skin,
+              joinedAt: new Date().toISOString(),
+            },
+            event.x,
+            event.y,
+          )
+        }
+        rp.targetX = event.x
+        rp.targetY = event.y
+        rp.vx = event.vx
+        rp.vy = event.vy
+        rp.skin = normalizeSkin(event.skin)
+        rp.ring.setTint(parseHexColor(event.color))
+        rp.nameText.setText(event.nickname)
+
+        if (rp.heldCardId !== event.heldCardId) {
+          if (rp.heldCardId) {
+            const prevCard = this.cardStates.find((c) => c.cardId === rp?.heldCardId)
+            if (prevCard && prevCard.heldByUserId === senderId && prevCard.placedIn === null) {
+              prevCard.heldByUserId = null
+              prevCard.container.setVisible(true)
+            }
+          }
+          rp.heldCardId = event.heldCardId
+          rp.heldServiceId = event.heldServiceId
+          if (event.heldCardId) {
+            const picked = this.cardStates.find((c) => c.cardId === event.heldCardId)
+            if (picked) {
+              picked.heldByUserId = senderId
+              picked.container.setVisible(false)
+            }
+          }
+          this.setRemoteHeldBadge(rp, event.heldServiceId)
+        }
+        break
+      }
+
+      case 'CARD_PICK': {
+        const card = this.cardStates.find((c) => c.cardId === event.cardId)
+        if (card) {
+          if (this.heldCard?.cardId === card.cardId) {
+            this.heldCard = null
+          }
+          card.heldByUserId = senderId
+          card.container.setVisible(false)
+        }
+        if (rp) {
+          rp.heldCardId = event.cardId
+          rp.heldServiceId = event.serviceId
+          this.setRemoteHeldBadge(rp, event.serviceId)
+        }
+        break
+      }
+
+      case 'CARD_DROP': {
+        const card = this.cardStates.find((c) => c.cardId === event.cardId)
+        if (card) {
+          this.dropCard(card, event.x, event.y)
+        }
+        if (rp && rp.heldCardId === event.cardId) {
+          rp.heldCardId = null
+          rp.heldServiceId = null
+          this.setRemoteHeldBadge(rp, null)
+        }
+        break
+      }
+
+      case 'CARD_PLACE': {
+        const card = this.cardStates.find((c) => c.cardId === event.cardId)
+        const slot = this.slotStates.find((s) => s.slotId === event.slotId)
+        if (card && slot) {
+          const swapped = this.placeCardInSlot(card, slot)
+          if (swapped && event.swapX !== undefined && event.swapY !== undefined) {
+            this.dropCard(swapped, event.swapX, event.swapY)
+          }
+        }
+        if (rp && rp.heldCardId === event.cardId) {
+          rp.heldCardId = null
+          rp.heldServiceId = null
+          this.setRemoteHeldBadge(rp, null)
+        }
+        break
+      }
+
+      case 'CARD_UNPLACE': {
+        const card = this.cardStates.find((c) => c.cardId === event.cardId)
+        const slot = this.slotStates.find((s) => s.slotId === event.slotId)
+        if (card && slot && slot.cardId === card.cardId) {
+          this.unplaceCardFromSlot(card, slot)
+          gameAudio.playUnplace()
+        }
+        break
+      }
+
+      case 'HINT_SHARED': {
+        this.hintOrbManager?.receiveSharedHint(event.hintId, event.serviceId, event.text, event.foundBy)
+        break
+      }
+
+      case 'PING': {
+        if (rp) {
+          rp.pingBubble.setText(event.text).setVisible(true)
+          rp.pingTimerMs = 2_600
+        }
+        this.spawnSparkles(event.x, event.y, 0x38e59d)
+        gameAudio.playMenuMove()
+        break
+      }
+
+      case 'DEPLOY_START': {
+        if (!this.isDeploying) {
+          this.isDeploying = true
+          gameAudio.playDeployTrigger()
+          this.triggerRocketLiftoff(() => undefined)
+        }
+        break
+      }
+
+      default:
+        break
+    }
   }
 
   private nearestSlot(px: number, py: number, radius: number): SlotState | null {

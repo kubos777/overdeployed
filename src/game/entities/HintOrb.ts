@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { gameAudio } from '../audio'
 import { gameEvents } from '../events'
+import { LEFT_BAY, PAD_POS, RIGHT_BAY, WORLD } from '../layout-engine'
 
 interface ActiveOrb {
   sprite: Phaser.GameObjects.Image
@@ -131,6 +132,17 @@ export class HintOrbManager {
     this.clearBubble()
   }
 
+  receiveSharedHint(hintId: string, serviceId: string, text: string, foundBy: string): void {
+    const isNew = !this.unlockedHintIds.has(hintId)
+    this.unlockedHintIds.add(hintId)
+    const svc = this.catalog.get(serviceId)
+    const svcName = svc?.name ?? serviceId
+    if (isNew) {
+      gameAudio.playHintForService(serviceId, svc?.category)
+    }
+    this.showBubble(`🤝 ${foundBy} compartió pista (${svcName}): ${text}`, 0x38e59d, '#f7f0e1', 5_000)
+  }
+
   private spawnOrb(playerX: number, playerY: number): void {
     let ox = 360
     let oy = 180
@@ -139,14 +151,14 @@ export class HintOrbManager {
       const zone = Math.random()
       const cx =
         zone < 0.35
-          ? 74 + Math.random() * 165
+          ? LEFT_BAY.x + 28 + Math.random() * (LEFT_BAY.w - 56)
           : zone < 0.7
-            ? 1040 + Math.random() * 165
-            : 320 + Math.random() * 640
-      const cy = 112 + Math.random() * 425
+            ? RIGHT_BAY.x + 28 + Math.random() * (RIGHT_BAY.w - 56)
+            : 340 + Math.random() * 760
+      const cy = 126 + Math.random() * 520
 
       const farFromPlayer = Math.hypot(cx - playerX, cy - playerY) > 100
-      const farFromPad = Math.hypot(cx - 640, cy - 634) > 115
+      const farFromPad = Math.hypot(cx - PAD_POS.x, cy - PAD_POS.y) > 125
       const farFromOthers = this.activeOrbs.every((o) => Math.hypot(cx - o.sprite.x, cy - o.baseY) > 95)
       if (farFromPlayer && farFromPad && farFromOthers) {
         ox = Math.round(cx)
@@ -215,19 +227,23 @@ export class HintOrbManager {
   private showBubble(text: string, borderColor: number, textColor: string, durationMs: number): void {
     this.clearBubble()
     if (!this.scene.add) return
+    const bx = WORLD.width / 2
+    const by = PAD_POS.y - 60
     this.bubbleBg = this.scene.add
-      .rectangle(640, 108, 760, 44, 0x1b162d, 0.96)
+      .rectangle(bx, by, 820, 42, 0x1b162d, 0.96)
       .setStrokeStyle(3, borderColor)
       .setDepth(95)
 
     this.bubbleText = this.scene.add
-      .text(640, 108, text, {
-        fontFamily: 'Space Mono, monospace',
-        fontSize: '12px',
+      .text(bx, by, text, {
+        fontFamily: '"Space Grotesk", system-ui, sans-serif',
+        fontSize: '13px',
+        fontStyle: 'bold',
         color: textColor,
-        wordWrap: { width: 730 },
+        wordWrap: { width: 790 },
         align: 'center',
       })
+      .setResolution(2)
       .setOrigin(0.5, 0.5)
       .setDepth(96)
 

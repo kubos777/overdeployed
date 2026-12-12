@@ -43,12 +43,17 @@ export class BootScene extends Phaser.Scene {
 
     const services = z.array(ServiceSchema).parse(servicesJson)
     for (const svc of services) {
-      this.load.svg(`aws-${svc.id}`, resolveIcon(svc.id), { width: 48, height: 48 })
+      this.load.svg(`aws-${svc.id}`, resolveIcon(svc.id), { width: 64, height: 64 })
     }
   }
 
   create(): void {
     this.isCleanedUp = false
+    for (const id of MASCOT_IDS) {
+      for (const frame of [0, 1] as const) {
+        this.textures.get(`char-${id}-${frame}`)?.setFilter(Phaser.Textures.FilterMode.NEAREST)
+      }
+    }
     generateRetroTextures(this)
     gameEvents.on('LOAD_LEVEL', this.onLoadLevel)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup)

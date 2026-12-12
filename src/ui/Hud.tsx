@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { COOP_MAX_MEMBERS, type CoopMember } from '../../shared/coop-protocol'
 import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import { gameEvents } from '../game/events'
@@ -10,6 +11,10 @@ interface HudProps {
   failedDeploys: number
   hintsCount: number
   isFullscreen: boolean
+  coop?: {
+    roomCode: string
+    members: CoopMember[]
+  } | null
   onToggleFullscreen: () => void
   onOpenGrimorio: () => void
   onExitToMap: () => void
@@ -22,6 +27,7 @@ export function Hud({
   failedDeploys,
   hintsCount,
   isFullscreen,
+  coop = null,
   onToggleFullscreen,
   onOpenGrimorio,
   onExitToMap,
@@ -32,6 +38,7 @@ export function Hud({
   const [total, setTotal] = useState(0)
   const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Agarra un cartucho [E] y toca orbes dorados para ver su pista')
   const [musicOn, setMusicOn] = useState(gameAudio.isMusicEnabled())
+  const [copiedCode, setCopiedCode] = useState(false)
 
   useEffect(() => {
     setRemaining(timeLimitFor(parTimeSec))
@@ -152,6 +159,31 @@ export function Hud({
           </strong>
         </span>
 
+        {coop && (
+          <button
+            type="button"
+            className="retro-btn"
+            style={{
+              padding: '3px 9px',
+              fontSize: 11,
+              borderColor: 'var(--mint)',
+              color: 'var(--mint)',
+              pointerEvents: 'auto',
+            }}
+            title="Copiar código de sala Co-op"
+            onClick={() => {
+              if (navigator.clipboard) {
+                void navigator.clipboard.writeText(coop.roomCode).then(() => {
+                  setCopiedCode(true)
+                  window.setTimeout(() => setCopiedCode(false), 1500)
+                })
+              }
+            }}
+          >
+            🤝 {copiedCode ? '¡Copiado!' : `${coop.roomCode} (${coop.members.length}/${COOP_MAX_MEMBERS})`}
+          </button>
+        )}
+
         <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto' }}>
           <button
             type="button"
@@ -197,9 +229,9 @@ export function Hud({
         style={{
           position: 'absolute',
           bottom: 8,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          maxWidth: '94%',
+          left: coop ? 16 : '50%',
+          transform: coop ? 'none' : 'translateX(-50%)',
+          maxWidth: coop ? 'calc(100% - 420px)' : '94%',
           padding: '6px 16px',
           background: 'rgba(18, 14, 30, 0.94)',
           border: '3px solid var(--border-plum)',
@@ -216,6 +248,44 @@ export function Hud({
       >
         {prompt}
       </div>
+
+      {coop && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 8,
+            right: 16,
+            background: 'rgba(18, 14, 30, 0.94)',
+            border: '2px solid var(--mint)',
+            borderRadius: 8,
+            padding: '6px 10px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 10.5,
+            color: 'var(--ink-cream)',
+            pointerEvents: 'none',
+            zIndex: 10,
+          }}
+        >
+          <span style={{ color: 'var(--mint)', fontWeight: 700 }}>EQUIPO:</span>
+          {coop.members.map((m) => (
+            <span key={m.userId} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: m.color,
+                  display: 'inline-block',
+                }}
+              />
+              <span>{m.nickname}</span>
+            </span>
+          ))}
+          <span style={{ color: 'var(--ink-muted)' }}>· [1-4] Ping</span>
+        </div>
+      )}
     </>
   )
 }
