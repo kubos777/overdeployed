@@ -1,0 +1,251 @@
+import Phaser from 'phaser'
+import type { LevelPublic, Service } from '../../../shared/level-spec'
+import { gameAudio } from '../audio'
+import { gameEvents } from '../events'
+
+interface ActiveOrb {
+  sprite: Phaser.GameObjects.Image
+  ring: Phaser.GameObjects.Arc
+  baseY: number
+  remainingMs: number
+}
+
+const SPAWN_INTERVAL_MS = 12_000
+const ORB_LIFETIME_MS = 6_000
+const BLINK_WINDOW_MS = 2_000
+const MAX_ACTIVE_ORBS = 3
+const COLLECT_RADIUS = 38
+const EMPTY_HAND_WARN_COOLDOWN_MS = 1_600
+
+export class HintOrbManager {
+  private scene: Phaser.Scene
+  private levelPublic: LevelPublic
+  private catalog: Map<string, Service>
+  private unlockedHintIds: Set<string>
+  private activeOrbs: ActiveOrb[] = []
+  private spawnTimerMs = 4_000
+  private warnCooldownMs = 0
+  private bubbleBg: Phaser.GameObjects.Rectangle | null = null
+  private bubbleText: Phaser.GameObjects.Text | null = null
+  private bubbleTimerMs = 0
+
+  constructor(
+    scene: Phaser.Scene,
+    levelPublic: LevelPublic,
+    catalog: Map<string, Service>,
+    unlockedHintIds: readonly string[],
+  ) {
+    this.scene = scene
+    this.levelPublic = levelPublic
+    this.catalog = catalog
+    this.unlockedHintIds = new Set(unlockedHintIds)
+  }
+
+  private resolveHintForService(serviceId: string): { hintId: string; text: string } | null {
+    const levelHint = this.levelPublic.hints.find((h) => h.serviceId === serviceId)
+    if (levelHint) {
+      return { hintId: levelHint.id, text: levelHint.text }
+    }
+    const svc = this.catalog.get(serviceId)
+    if (svc) {
+      return { hintId: `h-svc-${serviceId}`, text: svc.oneLiner }
+    }
+    return null
+  }
+
+  private hasPendingLevelHints(): boolean {
+    return this.levelPublic.cards.some((card) => {
+      const resolved = this.resolveHintForService(card.serviceId)
+      return resolved !== null && !this.unlockedHintIds.has(resolved.hintId)
+    })
+  }
+
+  update(
+    delta: number,
+    playerX: number,
+    playerY: number,
+    elapsedTimeMs: number,
+    heldServiceId: string | null,
+  ): void {
+    if (this.warnCooldownMs > 0) {
+      this.warnCooldownMs -= delta
+    }
+
+    if (this.bubbleTimerMs > 0) {
+      this.bubbleTimerMs -= delta
+      if (this.bubbleTimerMs <= 0) {
+        this.clearBubble()
+      }
+    }
+
+    if (this.hasPendingLevelHints() && this.activeOrbs.length < MAX_ACTIVE_ORBS) {
+      this.spawnTimerMs += delta
+      if (this.spawnTimerMs >= SPAWN_INTERVAL_MS) {
+        this.spawnTimerMs = 0
+        this.spawnOrb(playerX, playerY)
+      }
+    }
+
+    for (let i = this.activeOrbs.length - 1; i >= 0; i--) {
+      const orb = this.activeOrbs[i]!
+      orb.remainingMs -= delta
+
+      if (orb.remainingMs <= 0) {
+        this.destroyOrb(i)
+        continue
+      }
+
+      const bob = Math.sin(elapsedTimeMs * 0.006 + i) * 4
+      orb.sprite.y = orb.baseY + bob
+      orb.ring.y = orb.baseY + bob
+
+      if (orb.remainingMs <= BLINK_WINDOW_MS) {
+        const visible = Math.floor(orb.remainingMs / 130) % 2 === 0
+        orb.sprite.setAlpha(visible ? 1 : 0.2)
+        orb.ring.setAlpha(visible ? 0.85 : 0.1)
+      }
+
+      if (Math.hypot(playerX - orb.sprite.x, playerY - orb.baseY) <= COLLECT_RADIUS) {
+        if (!heldServiceId) {
+          if (this.warnCooldownMs <= 0) {
+            this.warnCooldownMs = EMPTY_HAND_WARN_COOLDOWN_MS
+            gameAudio.playDrop()
+            this.showBubble(
+              '⚠ No llevas ninguna tarjeta. Agarra un servicio [E] y toca un orbe para recibir su pista.',
+              0xff6b2b,
+              '#ffd166',
+              3_200,
+            )
+          }
+        } else {
+          this.collectOrb(i, heldServiceId)
+        }
+      }
+    }
+  }
+
+  destroyAll(): void {
+    while (this.activeOrbs.length > 0) {
+      this.destroyOrb(this.activeOrbs.length - 1)
+    }
+    this.clearBubble()
+  }
+
+  private spawnOrb(playerX: number, playerY: number): void {
+    let ox = 360
+    let oy = 180
+
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const zone = Math.random()
+      const cx =
+        zone < 0.35
+          ? 74 + Math.random() * 165
+          : zone < 0.7
+            ? 1040 + Math.random() * 165
+            : 320 + Math.random() * 640
+      const cy = 112 + Math.random() * 425
+
+      const farFromPlayer = Math.hypot(cx - playerX, cy - playerY) > 100
+      const farFromPad = Math.hypot(cx - 640, cy - 634) > 115
+      const farFromOthers = this.activeOrbs.every((o) => Math.hypot(cx - o.sprite.x, cy - o.baseY) > 95)
+      if (farFromPlayer && farFromPad && farFromOthers) {
+        ox = Math.round(cx)
+        oy = Math.round(cy)
+        break
+      }
+    }
+
+    const ring = this.scene.add.circle(ox, oy, 17, 0xffd166, 0.22).setDepth(39)
+    ring.setStrokeStyle(2, 0xffd166)
+
+    const sprite = this.scene.add.image(ox, oy, 'hint-orb').setScale(1.45).setDepth(40)
+
+    this.activeOrbs.push({
+      sprite,
+      ring,
+      baseY: oy,
+      remainingMs: ORB_LIFETIME_MS,
+    })
+  }
+
+  private collectOrb(index: number, heldServiceId: string): void {
+    const orb = this.activeOrbs[index]!
+    const x = orb.sprite.x
+    const y = orb.sprite.y
+
+    this.destroyOrb(index)
+    gameAudio.playOrb()
+    this.spawnBurst(x, y)
+
+    const resolved = this.resolveHintForService(heldServiceId)
+    if (!resolved) {
+      this.showBubble('💡 No hay pista registrada para la tarjeta en mano.', 0xffd166, '#f7f0e1', 3_000)
+      return
+    }
+
+    const svcName = this.catalog.get(heldServiceId)?.name ?? heldServiceId
+    this.showBubble(`💡 Pista (${svcName}): ${resolved.text}`, 0xffd166, '#f7f0e1', 5_000)
+
+    if (!this.unlockedHintIds.has(resolved.hintId)) {
+      this.unlockedHintIds.add(resolved.hintId)
+      gameEvents.emit('HINT_COLLECTED', {
+        hintId: resolved.hintId,
+        serviceId: heldServiceId,
+        text: resolved.text,
+      })
+    }
+  }
+
+  private spawnBurst(x: number, y: number): void {
+    if (!this.scene.add) return
+    const emitter = this.scene.add.particles(x, y, 'pixel-dot', {
+      speed: { min: 40, max: 110 },
+      scale: { start: 1.8, end: 0 },
+      lifespan: 420,
+      tint: [0xffd166, 0xff6b2b, 0xf7f0e1],
+      quantity: 12,
+      emitting: false,
+    })
+    emitter.setDepth(95)
+    emitter.explode(12)
+    this.scene.time.delayedCall(480, () => emitter.destroy())
+  }
+
+  private showBubble(text: string, borderColor: number, textColor: string, durationMs: number): void {
+    this.clearBubble()
+    if (!this.scene.add) return
+    this.bubbleBg = this.scene.add
+      .rectangle(640, 108, 760, 44, 0x1b162d, 0.96)
+      .setStrokeStyle(3, borderColor)
+      .setDepth(95)
+
+    this.bubbleText = this.scene.add
+      .text(640, 108, text, {
+        fontFamily: 'Space Mono, monospace',
+        fontSize: '12px',
+        color: textColor,
+        wordWrap: { width: 730 },
+        align: 'center',
+      })
+      .setOrigin(0.5, 0.5)
+      .setDepth(96)
+
+    this.bubbleTimerMs = durationMs
+  }
+
+  private clearBubble(): void {
+    this.bubbleBg?.destroy()
+    this.bubbleText?.destroy()
+    this.bubbleBg = null
+    this.bubbleText = null
+    this.bubbleTimerMs = 0
+  }
+
+  private destroyOrb(index: number): void {
+    const orb = this.activeOrbs[index]
+    if (!orb) return
+    orb.sprite.destroy()
+    orb.ring.destroy()
+    this.activeOrbs.splice(index, 1)
+  }
+}

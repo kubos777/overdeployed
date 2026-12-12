@@ -6,18 +6,32 @@ export interface DeployResultPayload {
   wrongSlotIds: string[]
   correct: number
   total: number
+  isNewBest?: boolean
+}
+
+export interface LoadLevelPayload {
+  level: LevelPublic
+  unlockedHintIds: string[]
+  nickname: string
+  color: string
+  skin: string
 }
 
 export type GameEventMap = {
   // React → Phaser
-  LOAD_LEVEL: LevelPublic
+  LOAD_LEVEL: LoadLevelPayload
+  PLAYER_PROFILE_UPDATED: { nickname: string; color: string; skin: string }
   PLAYER_COLOR_CHANGED: { color: string }
-  // Phaser → React
-  DEPLOY_REQUEST: { placements: Record<string, string> }
   DEPLOY_RESULT: DeployResultPayload
-  LEVEL_TIMER_TICK: { elapsed: number }
+  DEPLOY_ERROR: { message: string }
+  SET_INPUT_PAUSED: { paused: boolean }
+  // Phaser → React
+  DEPLOY_REQUEST: { levelId: string; placements: Record<string, string>; elapsedSec: number }
+  TIME_EXPIRED: { levelId: string; elapsedSec: number }
+  LEVEL_TIMER_TICK: { elapsed: number; remaining: number; limit: number }
   SLOTS_UPDATED: { filled: number; total: number }
-  HINT_COLLECTED: { hintId: string }
+  HINT_COLLECTED: { hintId: string; serviceId: string; text: string }
+  ACTION_PROMPT: { text: string }
 }
 
 type GameEventListener<K extends keyof GameEventMap> = (data: GameEventMap[K]) => void
@@ -43,7 +57,7 @@ class TypedEventEmitter {
   emit<K extends keyof GameEventMap>(event: K, data: GameEventMap[K]): void {
     const arr = this.listeners[event] as Array<GameEventListener<K>> | undefined
     if (!arr) return
-    arr.forEach((l) => l(data))
+    arr.slice().forEach((l) => l(data))
   }
 }
 
