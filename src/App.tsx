@@ -43,6 +43,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [deployPending, setDeployPending] = useState(false)
   const [deployResult, setDeployResult] = useState<DeployResultPayload | null>(null)
   const [timedOut, setTimedOut] = useState(false)
+  const [caughtBy, setCaughtBy] = useState<'anti-character' | 'spirit' | null>(null)
   const [deployError, setDeployError] = useState<string | null>(null)
   const [generatingAi, setGeneratingAi] = useState(false)
   const [showHints, setShowHints] = useState(false)
@@ -148,10 +149,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   // Pausar input y reloj de Phaser mientras haya Briefing o modal abierto
   useEffect(() => {
     if (view !== 'playing') return
-    const paused = showBriefing || showHints || showCoopModal || deployPending || deployResult !== null || timedOut
+    const paused =
+      showBriefing || showHints || showCoopModal || deployPending || deployResult !== null || timedOut || caughtBy !== null
     gameRef.current?.registry.set('startPaused', paused)
     gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut])
+  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy])
 
   const startLevel = useCallback(
     (level: LevelPublic) => {
@@ -161,6 +163,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployPending(false)
       setDeployResult(null)
       setTimedOut(false)
+      setCaughtBy(null)
       setDeployError(null)
       setShowCoopModal(false)
       setShowBriefing(true)
@@ -351,7 +354,15 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     const onTimeExpired = () => {
       setDeployPending(false)
       setDeployResult(null)
+      setCaughtBy(null)
       setTimedOut(true)
+    }
+
+    const onPlayerCaught = ({ caughtBy: source }: { levelId: string; caughtBy: 'anti-character' | 'spirit'; elapsedSec: number }) => {
+      setDeployPending(false)
+      setDeployResult(null)
+      setTimedOut(false)
+      setCaughtBy(source)
     }
 
     const onHintCollected = ({ hintId, serviceId, text }: { hintId: string; serviceId: string; text: string }) => {
@@ -403,10 +414,12 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
 
     gameEvents.on('DEPLOY_REQUEST', onDeployRequest)
     gameEvents.on('TIME_EXPIRED', onTimeExpired)
+    gameEvents.on('PLAYER_CAUGHT', onPlayerCaught)
     gameEvents.on('HINT_COLLECTED', onHintCollected)
     return () => {
       gameEvents.off('DEPLOY_REQUEST', onDeployRequest)
       gameEvents.off('TIME_EXPIRED', onTimeExpired)
+      gameEvents.off('PLAYER_CAUGHT', onPlayerCaught)
       gameEvents.off('HINT_COLLECTED', onHintCollected)
     }
   }, [api, coopService, failedDeploys, activeLevel, profile])
@@ -609,6 +622,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               setDeployPending(false)
               setDeployResult(null)
               setTimedOut(false)
+              setCaughtBy(null)
               setShowBriefing(false)
               setDeployError(null)
               setView('level-map')
@@ -655,11 +669,12 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
         />
       )}
 
-      {(deployPending || deployResult || timedOut) && activeLevel && (
+      {(deployPending || deployResult || timedOut || caughtBy) && activeLevel && (
         <DeployResultModal
           pending={deployPending}
           result={deployResult}
           timedOut={timedOut}
+          caughtBy={caughtBy}
           failedDeploys={failedDeploys}
           levelTitle={activeLevel.title}
           hasNextLevel={Boolean(nextLevel)}
@@ -690,6 +705,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             setDeployPending(false)
             setDeployResult(null)
             setTimedOut(false)
+            setCaughtBy(null)
             setView('level-map')
           }}
         />

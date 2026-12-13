@@ -45,9 +45,16 @@ El módulo `src/game/events.ts` exporta el mapa de tipos `GameEventMap`, la clas
 |--------|---------|-------------|
 | `DEPLOY_REQUEST` | `{ placements: Record<string, string> }` | El jugador activó la estación DEPLOY |
 | `DEPLOY_RESULT` | `DeployResultPayload` | Resultado de validación del servidor |
-| `LEVEL_TIMER_TICK` | `{ elapsed: number }` | Tick de timer (cada segundo, en segundos enteros) |
+| `LEVEL_TIMER_TICK` | `{ elapsed: number; remaining: number; limit: number; hurryUp?: boolean; antiActive?: boolean }` | Tick de timer |
 | `SLOTS_UPDATED` | `{ filled: number; total: number }` | Se colocó o removió una tarjeta |
 | `HINT_COLLECTED` | `{ hintId: string }` | El jugador recogió un orbe de pista |
+| `HURRY_UP_TRIGGERED` | `{ levelId: string; speedMultiplier: number }` | Alerta a `90 s` + aceleración `1.5×` |
+| `ANTI_CHARACTER_SPAWNED` | `{ levelId: string; skin: string }` | Aparición del Anti-Piloto al minuto final |
+| `PLAYER_CAUGHT` | `{ levelId: string; caughtBy: 'anti-character' \| 'spirit'; elapsedSec: number }` | Captura por Anti-Piloto o espíritu (obliga reinicio) |
+
+### Reglas de peligro y entidad Anti-Piloto (`shared/hazard-rules.ts`, `src/game/entities/AntiCharacter.ts`)
+- Umbrales puros validados por test unitario (`shared/hazard-rules.test.ts`): `HURRY_UP_ELAPSED_SEC = 90`, `HURRY_UP_SPEED_MULTIPLIER = 1.5`, `ANTI_CHAR_REMAINING_SEC = 60`.
+- `AntiCharacterManager`: clona el sprite `char-{skin}-0/1` en tono oscuro carmesí/violeta y genera espíritus translúcidos (`alpha` `0.34..0.58`) con ciclo pausado acecho/avance; si alcanzan al jugador emiten `PLAYER_CAUGHT`.
 
 ### Eventos React ↔ Phaser Co-op (`coop-multiplayer`)
 

@@ -34,6 +34,9 @@ export function Hud({
 }: HudProps): React.ReactElement {
   const initialLimit = timeLimitFor(parTimeSec)
   const [remaining, setRemaining] = useState(initialLimit)
+  const [hurryUp, setHurryUp] = useState(false)
+  const [antiActive, setAntiActive] = useState(false)
+  const [alertBanner, setAlertBanner] = useState<{ title: string; color: string } | null>(null)
   const [filled, setFilled] = useState(0)
   const [total, setTotal] = useState(0)
   const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Agarra un cartucho [E] y toca orbes dorados para ver su pista')
@@ -42,7 +45,39 @@ export function Hud({
 
   useEffect(() => {
     setRemaining(timeLimitFor(parTimeSec))
-    const onTick = ({ remaining: r }: { elapsed: number; remaining: number; limit: number }) => setRemaining(r)
+    setHurryUp(false)
+    setAntiActive(false)
+    setAlertBanner(null)
+    let bannerTimeout: number | null = null
+    const triggerBanner = (title: string, color: string) => {
+      setAlertBanner({ title, color })
+      if (bannerTimeout !== null) window.clearTimeout(bannerTimeout)
+      bannerTimeout = window.setTimeout(() => setAlertBanner(null), 3_400)
+    }
+
+    const onTick = ({
+      remaining: r,
+      hurryUp: h,
+      antiActive: a,
+    }: {
+      elapsed: number
+      remaining: number
+      limit: number
+      hurryUp?: boolean
+      antiActive?: boolean
+    }) => {
+      setRemaining(r)
+      if (typeof h === 'boolean') setHurryUp(h)
+      if (typeof a === 'boolean') setAntiActive(a)
+    }
+    const onHurryUp = () => {
+      setHurryUp(true)
+      triggerBanner('⚡ ¡HURRY UP! EL TIEMPO SE ACELERA x1.5 ⚡', 'var(--amber)')
+    }
+    const onAntiSpawn = () => {
+      setAntiActive(true)
+      triggerBanner('👻 ¡CUIDADO! APARECIÓ TU ANTI-PILOTO — ESQUIVA SUS ESPÍRITUS', '#e879f9')
+    }
     const onSlots = ({ filled: f, total: t }: { filled: number; total: number }) => {
       setFilled(f)
       setTotal(t)
@@ -50,10 +85,15 @@ export function Hud({
     const onPrompt = ({ text }: { text: string }) => setPrompt(text)
 
     gameEvents.on('LEVEL_TIMER_TICK', onTick)
+    gameEvents.on('HURRY_UP_TRIGGERED', onHurryUp)
+    gameEvents.on('ANTI_CHARACTER_SPAWNED', onAntiSpawn)
     gameEvents.on('SLOTS_UPDATED', onSlots)
     gameEvents.on('ACTION_PROMPT', onPrompt)
     return () => {
+      if (bannerTimeout !== null) window.clearTimeout(bannerTimeout)
       gameEvents.off('LEVEL_TIMER_TICK', onTick)
+      gameEvents.off('HURRY_UP_TRIGGERED', onHurryUp)
+      gameEvents.off('ANTI_CHARACTER_SPAWNED', onAntiSpawn)
       gameEvents.off('SLOTS_UPDATED', onSlots)
       gameEvents.off('ACTION_PROMPT', onPrompt)
     }
@@ -83,8 +123,8 @@ export function Hud({
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
   const ss = String(remaining % 60).padStart(2, '0')
   const attemptsLeft = Math.max(0, MAX_DEPLOY_ATTEMPTS - failedDeploys)
-  const timerClass = remaining <= 15 ? 'timer-critical' : ''
-  const timerColor = remaining <= 15 ? 'var(--coral)' : remaining <= 45 ? 'var(--gold)' : 'var(--mint)'
+  const timerClass = remaining <= 15 || hurryUp ? 'timer-critical' : ''
+  const timerColor = remaining <= 15 ? 'var(--coral)' : hurryUp ? 'var(--amber)' : remaining <= 45 ? 'var(--gold)' : 'var(--mint)'
 
   return (
     <>
@@ -134,12 +174,21 @@ export function Hud({
             fontWeight: 700,
             color: timerColor,
             background: 'var(--bg-void)',
-            border: `2px solid ${remaining <= 15 ? 'var(--coral)' : 'var(--border-plum)'}`,
+            border: `2px solid ${remaining <= 15 || hurryUp ? 'var(--coral)' : 'var(--border-plum)'}`,
             padding: '3px 9px',
             borderRadius: 5,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
           }}
         >
-          ⏱ {mm}:{ss}
+          <span>⏱ {mm}:{ss}</span>
+          {hurryUp && (
+            <span style={{ fontSize: 10, color: 'var(--gold)' }}>⚡ x1.5</span>
+          )}
+          {antiActive && (
+            <span style={{ fontSize: 10, color: '#e879f9' }}>👻 ANTI</span>
+          )}
         </span>
 
         {/* Cohetes de intentos */}
@@ -223,6 +272,30 @@ export function Hud({
           </button>
         </div>
       </div>
+
+      {alertBanner && (
+        <div
+          className="arcade-font timer-critical"
+          style={{
+            position: 'absolute',
+            top: 60,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'rgba(18, 10, 32, 0.96)',
+            border: `3px solid ${alertBanner.color}`,
+            color: alertBanner.color,
+            padding: '10px 18px',
+            borderRadius: 8,
+            fontSize: 11,
+            boxShadow: '0 6px 0 #090612',
+            pointerEvents: 'none',
+            zIndex: 25,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {alertBanner.title}
+        </div>
+      )}
 
       {/* Cinta teletipo inferior */}
       <div

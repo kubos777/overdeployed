@@ -39,7 +39,16 @@ export type GameEventMap = {
   // Phaser → React
   DEPLOY_REQUEST: { levelId: string; placements: Record<string, string>; elapsedSec: number }
   TIME_EXPIRED: { levelId: string; elapsedSec: number }
-  LEVEL_TIMER_TICK: { elapsed: number; remaining: number; limit: number }
+  LEVEL_TIMER_TICK: {
+    elapsed: number
+    remaining: number
+    limit: number
+    hurryUp?: boolean
+    antiActive?: boolean
+  }
+  HURRY_UP_TRIGGERED: { levelId: string; speedMultiplier: number }
+  ANTI_CHARACTER_SPAWNED: { levelId: string; skin: string }
+  PLAYER_CAUGHT: { levelId: string; caughtBy: 'anti-character' | 'spirit'; elapsedSec: number }
   SLOTS_UPDATED: { filled: number; total: number }
   HINT_COLLECTED: { hintId: string; serviceId: string; text: string }
   ACTION_PROMPT: { text: string }

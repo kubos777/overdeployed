@@ -14,6 +14,7 @@ class RetroAudioEngine {
   private musicEnabled = false
   private musicTimer: number | null = null
   private musicStep = 0
+  private musicSpeedMultiplier = 1
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -327,6 +328,54 @@ class RetroAudioEngine {
     ])
   }
 
+  playHurryUp(): void {
+    this.playSequence([
+      { freq: 587.33, duration: 0.07, type: 'square', gain: 0.09 },
+      { freq: 783.99, duration: 0.07, type: 'square', gain: 0.09, delay: 0.07 },
+      { freq: 987.77, duration: 0.08, type: 'square', gain: 0.09, delay: 0.14 },
+      { freq: 1174.66, duration: 0.14, type: 'square', gain: 0.1, delay: 0.22 },
+      { freq: 1396.91, duration: 0.2, type: 'square', gain: 0.1, delay: 0.36 },
+    ])
+  }
+
+  playAntiSpawn(): void {
+    this.playNoiseBurst(0.28, 'bandpass', 520, 140, 0.12)
+    this.playSequence([
+      { freq: 329.63, duration: 0.1, type: 'sawtooth', gain: 0.085 },
+      { freq: 277.18, duration: 0.1, type: 'sawtooth', gain: 0.085, delay: 0.1 },
+      { freq: 220.0, duration: 0.14, type: 'square', gain: 0.09, delay: 0.2 },
+      { freq: 164.81, duration: 0.26, type: 'sawtooth', gain: 0.095, delay: 0.34 },
+    ])
+  }
+
+  playSpiritSpawn(): void {
+    this.playSequence([
+      { freq: 740.0, duration: 0.08, type: 'sine', gain: 0.045 },
+      { freq: 622.25, duration: 0.11, type: 'triangle', gain: 0.045, delay: 0.06 },
+      { freq: 523.25, duration: 0.14, type: 'sine', gain: 0.04, delay: 0.13 },
+    ])
+  }
+
+  playPlayerCaught(): void {
+    this.playNoiseBurst(0.32, 'lowpass', 720, 110, 0.16)
+    this.playSequence([
+      { freq: 392.0, duration: 0.1, type: 'square', gain: 0.09 },
+      { freq: 349.23, duration: 0.1, type: 'square', gain: 0.09, delay: 0.1 },
+      { freq: 293.66, duration: 0.12, type: 'sawtooth', gain: 0.09, delay: 0.2 },
+      { freq: 196.0, duration: 0.28, type: 'square', gain: 0.1, delay: 0.32 },
+    ])
+  }
+
+  setMusicSpeed(multiplier: number): void {
+    const clamped = Math.max(0.5, Math.min(2.5, multiplier))
+    if (Math.abs(clamped - this.musicSpeedMultiplier) < 0.01) return
+    this.musicSpeedMultiplier = clamped
+    if (this.musicEnabled && !this.muted) {
+      this.stopMusicLoop()
+      this.startMusicLoop()
+    }
+  }
+
   isMuted(): boolean {
     return this.muted
   }
@@ -363,12 +412,13 @@ class RetroAudioEngine {
   private startMusicLoop(): void {
     if (typeof window === 'undefined' || this.musicTimer !== null) return
     const scale = [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0]
+    const intervalMs = Math.max(100, Math.round(280 / this.musicSpeedMultiplier))
     this.musicTimer = window.setInterval(() => {
       if (this.muted || !this.musicEnabled) return
       const freq = scale[this.musicStep % scale.length]!
       this.musicStep++
       this.playSequence([{ freq, duration: 0.14, type: 'triangle', gain: 0.03 }])
-    }, 280)
+    }, intervalMs)
   }
 
   private stopMusicLoop(): void {

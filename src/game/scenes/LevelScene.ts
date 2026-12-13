@@ -1,8 +1,15 @@
 import Phaser from 'phaser'
 import { COOP_PINGS, type CoopEvent, type CoopMember } from '../../../shared/coop-protocol'
+import {
+  HURRY_UP_SPEED_MULTIPLIER,
+  advanceClock,
+  shouldSpawnAntiCharacter,
+  shouldTriggerHurryUp,
+} from '../../../shared/hazard-rules'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { timeLimitFor } from '../../../shared/scoring'
 import { gameAudio } from '../audio'
+import { AntiCharacterManager } from '../entities/AntiCharacter'
 import { HintOrbManager } from '../entities/HintOrb'
 import { gameEvents, type CoopRegistryContext, type DeployResultPayload, type LoadLevelPayload } from '../events'
 import {
@@ -145,6 +152,7 @@ export class LevelScene extends Phaser.Scene {
   private interactPromptText!: Phaser.GameObjects.Text
 
   private hintOrbManager: HintOrbManager | null = null
+  private antiManager: AntiCharacterManager | null = null
 
   private heldCard: CardState | null = null
   private placements: Record<string, string> = {}
@@ -155,6 +163,9 @@ export class LevelScene extends Phaser.Scene {
   private isDeploying = false
   private inputPaused = false
   private timeExpiredEmitted = false
+  private hurryUpTriggered = false
+  private antiSpawned = false
+  private playerCaughtEmitted = false
   private cleanedUp = false
   private timeLimit = 180
   private elapsed = 0
@@ -235,6 +246,7 @@ export class LevelScene extends Phaser.Scene {
 
     if (result.stars >= 1) {
       this.inputPaused = true
+      gameAudio.setMusicSpeed(1)
     } else {
       this.cameras.main.shake(220, 0.005)
       this.respawnRocket()
@@ -269,8 +281,11 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.off('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.off('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.remotePlayers.clear()
+    this.antiManager?.destroy()
+    this.antiManager = null
     this.hintOrbManager?.destroyAll()
     this.hintOrbManager = null
+    gameAudio.setMusicSpeed(1)
     if (this.input?.keyboard) {
       this.input.keyboard.enabled = true
     }
@@ -300,6 +315,12 @@ export class LevelScene extends Phaser.Scene {
     this.isDeploying = false
     this.inputPaused = this.registry.get('startPaused') === true
     this.timeExpiredEmitted = false
+    this.hurryUpTriggered = false
+    this.antiSpawned = false
+    this.playerCaughtEmitted = false
+    this.antiManager?.destroy()
+    this.antiManager = null
+    gameAudio.setMusicSpeed(1)
     this.timeLimit = timeLimitFor(this.levelPublic.parTimeSec)
     this.elapsed = 0
     this.lastTickSecond = 0
@@ -882,6 +903,23 @@ export class LevelScene extends Phaser.Scene {
       time,
       this.heldCard?.serviceId ?? null,
     )
+
+    if (!this.isDeploying && !this.playerCaughtEmitted && this.antiManager?.isActive()) {
+      const caughtBy = this.antiManager.update(delta, time, this.playerContainer.x, this.playerContainer.y)
+      if (caughtBy) {
+        this.playerCaughtEmitted = true
+        this.inputPaused = true
+        gameAudio.setMusicSpeed(1)
+        gameAudio.playPlayerCaught()
+        this.cameras.main.shake(280, 0.01)
+        this.spawnSparkles(this.playerContainer.x, this.playerContainer.y, 0xff1e56)
+        gameEvents.emit('PLAYER_CAUGHT', {
+          levelId: this.levelPublic.id,
+          caughtBy,
+          elapsedSec: Math.floor(this.elapsed),
+        })
+      }
+    }
   }
 
   private updateEdgePulses(delta: number): void {
@@ -936,16 +974,41 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private updateTimer(delta: number): void {
-    if (this.isDeploying || this.timeExpiredEmitted) return
-    this.elapsed += delta / 1000
+    if (this.isDeploying || this.timeExpiredEmitted || this.playerCaughtEmitted) return
+    this.elapsed = advanceClock(this.elapsed, delta / 1000, this.hurryUpTriggered)
+
+    if (!this.hurryUpTriggered && shouldTriggerHurryUp(this.elapsed, this.timeLimit)) {
+      this.hurryUpTriggered = true
+      gameAudio.playHurryUp()
+      gameAudio.setMusicSpeed(HURRY_UP_SPEED_MULTIPLIER)
+      this.cameras.main.shake(150, 0.003)
+      gameEvents.emit('HURRY_UP_TRIGGERED', {
+        levelId: this.levelPublic.id,
+        speedMultiplier: HURRY_UP_SPEED_MULTIPLIER,
+      })
+    }
+
     const currentSecond = Math.floor(this.elapsed)
     if (currentSecond > this.lastTickSecond) {
       this.lastTickSecond = currentSecond
       const remaining = Math.max(0, this.timeLimit - currentSecond)
+
+      if (!this.antiSpawned && shouldSpawnAntiCharacter(remaining, this.hurryUpTriggered)) {
+        this.antiSpawned = true
+        this.antiManager = new AntiCharacterManager(this, this.activeSkin, this.activeNickname)
+        this.antiManager.spawn(this.playerContainer.x, this.playerContainer.y)
+        gameEvents.emit('ANTI_CHARACTER_SPAWNED', {
+          levelId: this.levelPublic.id,
+          skin: this.activeSkin,
+        })
+      }
+
       gameEvents.emit('LEVEL_TIMER_TICK', {
         elapsed: currentSecond,
         remaining,
         limit: this.timeLimit,
+        hurryUp: this.hurryUpTriggered,
+        antiActive: this.antiSpawned,
       })
 
       if (remaining > 0 && remaining <= 15) {
@@ -955,6 +1018,7 @@ export class LevelScene extends Phaser.Scene {
       if (remaining <= 0 && !this.timeExpiredEmitted) {
         this.timeExpiredEmitted = true
         this.inputPaused = true
+        gameAudio.setMusicSpeed(1)
         gameEvents.emit('TIME_EXPIRED', {
           levelId: this.levelPublic.id,
           elapsedSec: currentSecond,

@@ -34,3 +34,8 @@ Escena de juego en Phaser: tablero con diagrama, personaje, tarjetas, slots y es
 
 ### R7 — Estados de error
 1. SI falla la red al hacer Deploy, ENTONCES DEBERÁ mostrar un mensaje y conservar las colocaciones.
+
+### R8 — Presión de tiempo (HURRY UP) y Anti-Piloto
+1. AL pasar 1 minuto y medio (`90 s` o la mitad del límite en retos breves), EL SISTEMA DEBERÁ mostrar la advertencia **HURRY UP** y acelerar el reloj de cuenta regresiva a `1.5×`.
+2. CUANDO resten `≤ 60 s` con HURRY UP activo, EL SISTEMA DEBERÁ invocar al **Anti-Piloto** (réplica oscura del mismo personaje del jugador) en la esquina más lejana, el cual liberará periódicamente espíritus más transparentes que atacan al personaje de manera pausada.
+3. SI el Anti-Piloto o cualquiera de sus espíritus atrapan al jugador, ENTONCES LA PARTIDA DEBERÁ detenerse e impedir continuar hasta reiniciar el nivel.
