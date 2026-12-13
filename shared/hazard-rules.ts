@@ -23,6 +23,50 @@ export function advanceClock(elapsedSec: number, deltaSec: number, hurryUpActive
   return elapsedSec + Math.max(0, deltaSec) * rate
 }
 
+export interface RoomClockSnapshot {
+  elapsed: number
+  remaining: number
+  hurryUp: boolean
+  antiActive: boolean
+  expired: boolean
+}
+
+export function computeRoomClockFromStart(
+  startedAtIso: string,
+  nowMs: number,
+  timeLimitSec: number,
+): RoomClockSnapshot {
+  const startMs = Date.parse(startedAtIso)
+  if (!Number.isFinite(startMs) || timeLimitSec <= 0) {
+    return {
+      elapsed: 0,
+      remaining: Math.max(0, timeLimitSec),
+      hurryUp: false,
+      antiActive: false,
+      expired: timeLimitSec <= 0,
+    }
+  }
+
+  const realElapsedSec = Math.max(0, (nowMs - startMs) / 1000)
+  const hurryThreshold = Math.min(HURRY_UP_ELAPSED_SEC, Math.floor(timeLimitSec * 0.5))
+  const clockElapsed =
+    realElapsedSec <= hurryThreshold
+      ? realElapsedSec
+      : hurryThreshold + (realElapsedSec - hurryThreshold) * HURRY_UP_SPEED_MULTIPLIER
+  const clampedElapsed = Math.min(timeLimitSec, clockElapsed)
+  const remaining = Math.max(0, timeLimitSec - Math.floor(clampedElapsed))
+  const hurryUp = clampedElapsed >= hurryThreshold
+  const antiActive = shouldSpawnAntiCharacter(remaining, hurryUp)
+
+  return {
+    elapsed: clampedElapsed,
+    remaining,
+    hurryUp,
+    antiActive,
+    expired: remaining <= 0,
+  }
+}
+
 export function pickFurthestCorner(
   playerX: number,
   playerY: number,

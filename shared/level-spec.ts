@@ -31,6 +31,24 @@ export const EdgeSchema = z.object({
 export const CardSchema = z.object({ cardId: id, serviceId: id });
 export const HintSchema = z.object({ id, serviceId: id, text: z.string().min(10).max(140) });
 
+export const LevelSoundtrackSchema = z.object({
+  name: z.string().min(2).max(48),
+  bpm: z.number().int().min(90).max(190),
+  waveform: z.enum(["square", "triangle", "sawtooth"]),
+  notes: z.array(z.number().min(130).max(1600)).min(8).max(16),
+});
+export type LevelSoundtrack = z.infer<typeof LevelSoundtrackSchema>;
+
+export const AiGenerationMetaSchema = z.object({
+  source: z.enum(["bedrock", "cache", "procedural"]),
+  modelId: z.string().max(120).optional(),
+  inputTokens: z.number().int().min(0),
+  outputTokens: z.number().int().min(0),
+  totalTokens: z.number().int().min(0),
+  generatedAt: z.string().max(64),
+});
+export type AiGenerationMeta = z.infer<typeof AiGenerationMetaSchema>;
+
 export const LevelBaseObjectSchema = z.object({
   id,
   order: z.number().int().min(1),
@@ -44,6 +62,8 @@ export const LevelBaseObjectSchema = z.object({
   cards: z.array(CardSchema).min(4).max(24),
   answer: z.record(z.string(), z.string()), // slotId -> cardId (SOLO servidor)
   hints: z.array(HintSchema).min(1),
+  soundtrack: LevelSoundtrackSchema.optional(),
+  aiMeta: AiGenerationMetaSchema.optional(),
 })
 
 export const LevelPublicSchema = LevelBaseObjectSchema.omit({ answer: true })

@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import type { LevelPublic } from '../../shared/level-spec'
+import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../../shared/level-spec'
 import { AI_TOPICS } from '../../shared/procedural-level'
 import { unlocksNext, type Stars } from '../../shared/scoring'
+import { gameAudio } from '../game/audio'
 import type { LevelProgressData, PlayerProfileData } from './types'
 
 interface LevelMapProps {
@@ -9,6 +10,7 @@ interface LevelMapProps {
   profile: PlayerProfileData
   progress: Record<string, LevelProgressData>
   generatingAi: boolean
+  lastAiMeta?: { title: string; aiMeta?: AiGenerationMeta; soundtrack?: LevelSoundtrack } | null
   coopRoomCode?: string | null
   coopMemberCount?: number
   onSelectLevel: (level: LevelPublic) => void
@@ -31,6 +33,7 @@ export function LevelMap({
   profile,
   progress,
   generatingAi,
+  lastAiMeta = null,
   coopRoomCode,
   coopMemberCount = 0,
   onSelectLevel,
@@ -314,6 +317,50 @@ export function LevelMap({
               {generatingAi ? 'GENERANDO...' : 'GENERAR RETO ⚡'}
             </button>
           </div>
+
+          {lastAiMeta && (
+            <div
+              style={{
+                width: '100%',
+                marginTop: 4,
+                paddingTop: 10,
+                borderTop: '1px solid var(--border-plum)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                fontSize: 12,
+                color: 'var(--ink-cream)',
+              }}
+            >
+              <span>
+                Último reto: <strong>{lastAiMeta.title}</strong> ·{' '}
+                <span style={{ color: lastAiMeta.aiMeta?.source === 'bedrock' ? 'var(--mint)' : 'var(--gold)' }}>
+                  {lastAiMeta.aiMeta?.source === 'bedrock'
+                    ? `⚡ AWS Bedrock (${lastAiMeta.aiMeta.totalTokens} tokens · in ${lastAiMeta.aiMeta.inputTokens} / out ${lastAiMeta.aiMeta.outputTokens})`
+                    : lastAiMeta.aiMeta?.source === 'cache'
+                      ? '💾 Caché DynamoDB (0 tokens)'
+                      : '🎲 Procedural (0 tokens)'}
+                </span>
+              </span>
+              {lastAiMeta.soundtrack && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <span>
+                    🎵 {lastAiMeta.soundtrack.name} ({lastAiMeta.soundtrack.bpm} BPM)
+                  </span>
+                  <button
+                    type="button"
+                    className="retro-btn"
+                    style={{ padding: '2px 8px', fontSize: 10 }}
+                    onClick={() => gameAudio.playSoundtrackFanfare(lastAiMeta.soundtrack!)}
+                  >
+                    ▶ Escuchar
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

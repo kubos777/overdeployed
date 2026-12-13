@@ -4,6 +4,7 @@ import {
   HURRY_UP_ELAPSED_SEC,
   HURRY_UP_SPEED_MULTIPLIER,
   advanceClock,
+  computeRoomClockFromStart,
   pickFurthestCorner,
   shouldSpawnAntiCharacter,
   shouldTriggerHurryUp,
@@ -39,5 +40,44 @@ describe('hazard-rules', () => {
     const bounds = { minX: 110, maxX: 1330, minY: 130, maxY: 690 }
     expect(pickFurthestCorner(200, 200, bounds)).toEqual({ x: 1330, y: 690 })
     expect(pickFurthestCorner(1200, 620, bounds)).toEqual({ x: 110, y: 130 })
+  })
+
+  it('sincroniza reloj de sala Co-op desde startedAt contemplando 1.5x y Anti-Piloto', () => {
+    const startMs = Date.parse('2026-12-13T00:00:00Z')
+    // A los 40s reales en límite 180s
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 40_000, 180)).toEqual({
+      elapsed: 40,
+      remaining: 140,
+      hurryUp: false,
+      antiActive: false,
+      expired: false,
+    })
+    // A los 90s reales activa HURRY UP exacto
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 90_000, 180)).toEqual({
+      elapsed: 90,
+      remaining: 90,
+      hurryUp: true,
+      antiActive: false,
+      expired: false,
+    })
+    // A los 110s reales = 90 + 20*1.5 = 120s de reloj => 60s restantes => Anti-Piloto activo
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 110_000, 180)).toEqual({
+      elapsed: 120,
+      remaining: 60,
+      hurryUp: true,
+      antiActive: true,
+      expired: false,
+    })
+    // A los 150s reales = 90 + 60*1.5 = 180s => expirado
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 150_000, 180)).toEqual({
+      elapsed: 180,
+      remaining: 0,
+      hurryUp: true,
+      antiActive: false,
+      expired: true,
+    })
+    // Fecha inválida / futura
+    expect(computeRoomClockFromStart('not-a-date', startMs, 180).elapsed).toBe(0)
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs - 5_000, 180).elapsed).toBe(0)
   })
 })

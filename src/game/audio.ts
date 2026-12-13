@@ -1,3 +1,5 @@
+import type { LevelSoundtrack } from '../../shared/level-spec'
+
 type OscillatorKind = OscillatorType
 
 interface NoteStep {
@@ -15,6 +17,7 @@ class RetroAudioEngine {
   private musicTimer: number | null = null
   private musicStep = 0
   private musicSpeedMultiplier = 1
+  private customTrack: LevelSoundtrack | null = null
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -409,15 +412,41 @@ class RetroAudioEngine {
     return this.isMusicEnabled()
   }
 
+  setCustomTrack(track: LevelSoundtrack | null): void {
+    this.customTrack = track
+    this.musicStep = 0
+    if (this.musicEnabled && !this.muted) {
+      this.stopMusicLoop()
+      this.startMusicLoop()
+    }
+  }
+
+  playSoundtrackFanfare(track: LevelSoundtrack): void {
+    const preview = track.notes.slice(0, 8)
+    if (preview.length === 0) return
+    const stepSec = Math.max(0.065, Math.min(0.11, 30 / track.bpm / 2))
+    const steps: NoteStep[] = preview.map((freq, idx) => ({
+      freq,
+      duration: stepSec * 1.4,
+      type: track.waveform,
+      gain: idx === preview.length - 1 ? 0.085 : 0.065,
+      delay: idx * stepSec,
+    }))
+    this.playSequence(steps)
+  }
+
   private startMusicLoop(): void {
     if (typeof window === 'undefined' || this.musicTimer !== null) return
-    const scale = [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0]
-    const intervalMs = Math.max(100, Math.round(280 / this.musicSpeedMultiplier))
+    const track = this.customTrack
+    const notes = track ? track.notes : [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0]
+    const wave: OscillatorKind = track ? track.waveform : 'triangle'
+    const baseMs = track ? Math.round(60_000 / track.bpm / 2) : 280
+    const intervalMs = Math.max(90, Math.round(baseMs / this.musicSpeedMultiplier))
     this.musicTimer = window.setInterval(() => {
       if (this.muted || !this.musicEnabled) return
-      const freq = scale[this.musicStep % scale.length]!
+      const freq = notes[this.musicStep % notes.length]!
       this.musicStep++
-      this.playSequence([{ freq, duration: 0.14, type: 'triangle', gain: 0.03 }])
+      this.playSequence([{ freq, duration: 0.14, type: wave, gain: 0.03 }])
     }, intervalMs)
   }
 

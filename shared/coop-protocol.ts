@@ -121,6 +121,17 @@ export const CoopEventSchema = z.discriminatedUnion('kind', [
     status: CoopRoomStatusSchema,
     startedAt: z.string().nullable().optional(),
   }),
+  z.object({
+    kind: z.literal('CLOCK_SYNC'),
+    elapsedSec: z.number().min(0),
+    remainingSec: z.number().int().min(0),
+    hurryUp: z.boolean(),
+    antiActive: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('TIME_SYNC_EXPIRED'),
+    levelId: z.string().min(1),
+  }),
 ])
 
 export type CoopEvent = z.infer<typeof CoopEventSchema>

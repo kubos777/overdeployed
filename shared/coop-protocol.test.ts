@@ -46,6 +46,21 @@ describe('coop-protocol', () => {
     })
     expect(hint.kind).toBe('HINT_SHARED')
 
+    const clockSync = CoopEventSchema.parse({
+      kind: 'CLOCK_SYNC',
+      elapsedSec: 94.5,
+      remainingSec: 86,
+      hurryUp: true,
+      antiActive: false,
+    })
+    expect(clockSync.kind).toBe('CLOCK_SYNC')
+
+    const timeExpired = CoopEventSchema.parse({
+      kind: 'TIME_SYNC_EXPIRED',
+      levelId: 'level-02',
+    })
+    expect(timeExpired.kind).toBe('TIME_SYNC_EXPIRED')
+
     expect(() =>
       CoopEventSchema.parse({
         kind: 'UNKNOWN',

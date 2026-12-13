@@ -10,6 +10,7 @@ interface MissionBriefingModalProps {
   playerNickname: string
   playerSkin: string
   playerColor: string
+  coopMode?: boolean
   onStart: () => void
 }
 
@@ -20,6 +21,7 @@ export function MissionBriefingModal({
   playerNickname,
   playerSkin,
   playerColor,
+  coopMode = false,
   onStart,
 }: MissionBriefingModalProps): React.ReactElement {
   const briefing = useMemo(() => getMissionBriefing(level), [level])
@@ -188,14 +190,56 @@ export function MissionBriefingModal({
                 padding: '6px 10px',
                 borderRadius: 6,
                 background: 'var(--bg-void)',
-                border: '2px solid var(--mint)',
+                border: `2px solid ${coopMode ? 'var(--gold)' : 'var(--mint)'}`,
                 fontSize: 9,
-                color: 'var(--mint)',
+                color: coopMode ? 'var(--gold)' : 'var(--mint)',
               }}
             >
-              ⏱ {mm}:{ss} PAUSADO
+              ⏱ {mm}:{ss} {coopMode ? 'EN VIVO (EQUIPO)' : 'PAUSADO'}
             </div>
           </div>
+
+          {(level.aiMeta || level.soundtrack) && (
+            <div
+              style={{
+                background: 'var(--bg-void)',
+                border: '2px solid var(--border-plum)',
+                borderRadius: 6,
+                padding: '8px 12px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                fontSize: 11.5,
+              }}
+            >
+              {level.aiMeta && (
+                <span style={{ color: level.aiMeta.source === 'bedrock' ? 'var(--mint)' : 'var(--gold)' }}>
+                  {level.aiMeta.source === 'bedrock'
+                    ? `⚡ AWS Bedrock (${level.aiMeta.modelId?.split(':').slice(-2, -1)[0] ?? 'Nova'}) · ${level.aiMeta.totalTokens} tokens (in: ${level.aiMeta.inputTokens} · out: ${level.aiMeta.outputTokens})`
+                    : level.aiMeta.source === 'cache'
+                      ? '💾 Caché DynamoDB · 0 tokens consumidos'
+                      : '🎲 Generador Procedural · 0 tokens'}
+                </span>
+              )}
+              {level.soundtrack && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--ink-cream)' }}>
+                  <span>
+                    🎵 <strong>{level.soundtrack.name}</strong> ({level.soundtrack.bpm} BPM · {level.soundtrack.waveform})
+                  </span>
+                  <button
+                    type="button"
+                    className="retro-btn"
+                    style={{ padding: '2px 8px', fontSize: 10 }}
+                    onClick={() => gameAudio.playSoundtrackFanfare(level.soundtrack!)}
+                  >
+                    ▶ Escuchar
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* 8-bit Pokémon GBC + Snow Bros animated scene */}
           <MissionCutsceneCanvas

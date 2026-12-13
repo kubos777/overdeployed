@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { COOP_MAX_MEMBERS, type CoopMember } from '../../shared/coop-protocol'
+import type { AiGenerationMeta, LevelSoundtrack } from '../../shared/level-spec'
 import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import { gameEvents } from '../game/events'
@@ -11,6 +12,8 @@ interface HudProps {
   failedDeploys: number
   hintsCount: number
   isFullscreen: boolean
+  aiMeta?: AiGenerationMeta | null
+  soundtrack?: LevelSoundtrack | null
   coop?: {
     roomCode: string
     members: CoopMember[]
@@ -27,6 +30,8 @@ export function Hud({
   failedDeploys,
   hintsCount,
   isFullscreen,
+  aiMeta = null,
+  soundtrack = null,
   coop = null,
   onToggleFullscreen,
   onOpenGrimorio,
@@ -233,6 +238,32 @@ export function Hud({
           </button>
         )}
 
+        {aiMeta && (
+          <span
+            title={
+              aiMeta.modelId
+                ? `Modelo: ${aiMeta.modelId} (in ${aiMeta.inputTokens} / out ${aiMeta.outputTokens})`
+                : 'Origen del reto IA'
+            }
+            style={{
+              padding: '3px 8px',
+              borderRadius: 5,
+              background: 'var(--bg-void)',
+              border: `1.5px solid ${aiMeta.source === 'bedrock' ? 'var(--mint)' : 'var(--border-plum)'}`,
+              color: aiMeta.source === 'bedrock' ? 'var(--mint)' : 'var(--ink-muted)',
+              fontSize: 10.5,
+              fontWeight: 700,
+              pointerEvents: 'auto',
+            }}
+          >
+            {aiMeta.source === 'bedrock'
+              ? `⚡ Bedrock · ${aiMeta.totalTokens} tok`
+              : aiMeta.source === 'cache'
+                ? '💾 Caché · 0 tok'
+                : '🎲 Proc · 0 tok'}
+          </span>
+        )}
+
         <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto' }}>
           <button
             type="button"
@@ -245,6 +276,7 @@ export function Hud({
           <button
             type="button"
             className="retro-btn"
+            title={soundtrack ? `Música [M]: ${soundtrack.name} (${soundtrack.bpm} BPM)` : 'Alternar música [M]'}
             style={{ padding: '4px 9px', fontSize: 11, borderColor: musicOn ? 'var(--mint)' : 'var(--border-plum)' }}
             onClick={() => setMusicOn(gameAudio.toggleMusic())}
           >

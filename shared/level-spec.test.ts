@@ -110,4 +110,29 @@ describe('toPublicLevel y checkPlacements', () => {
     expect(res.wrongSlotIds).toEqual(['s2', 's3'])
     expect('answer' in res).toBe(false)
   })
+
+  it('conserva soundtrack y aiMeta en toPublicLevel sin exponer answer', () => {
+    const spec: LevelSpec = {
+      ...makeValidSpec(),
+      soundtrack: {
+        name: 'Órbita Nova',
+        bpm: 132,
+        waveform: 'square',
+        notes: [261.63, 329.63, 392, 523.25, 392, 329.63, 293.66, 392],
+      },
+      aiMeta: {
+        source: 'bedrock',
+        modelId: 'us.amazon.nova-micro-v1:0',
+        inputTokens: 1200,
+        outputTokens: 640,
+        totalTokens: 1840,
+        generatedAt: '2026-12-13T00:00:00Z',
+      },
+    }
+    const pub = toPublicLevel(LevelSpecSchema.parse(spec))
+    expect('answer' in pub).toBe(false)
+    expect(pub.soundtrack?.name).toBe('Órbita Nova')
+    expect(pub.aiMeta?.totalTokens).toBe(1840)
+    expect(LevelPublicSchema.safeParse(pub).success).toBe(true)
+  })
 })

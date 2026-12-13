@@ -3,6 +3,7 @@ import { COOP_PINGS, type CoopEvent, type CoopMember } from '../../../shared/coo
 import {
   HURRY_UP_SPEED_MULTIPLIER,
   advanceClock,
+  computeRoomClockFromStart,
   shouldSpawnAntiCharacter,
   shouldTriggerHurryUp,
 } from '../../../shared/hazard-rules'
@@ -139,6 +140,7 @@ export class LevelScene extends Phaser.Scene {
   private coopContext: CoopRegistryContext | null = null
   private remotePlayers: Map<string, RemotePlayerState> = new Map()
   private moveSyncTimerMs = 0
+  private clockSyncTimerSec = 0
   private lastSentX = -999
   private lastSentY = -999
   private lastSentVx = 0
@@ -286,6 +288,7 @@ export class LevelScene extends Phaser.Scene {
     this.hintOrbManager?.destroyAll()
     this.hintOrbManager = null
     gameAudio.setMusicSpeed(1)
+    gameAudio.setCustomTrack(null)
     if (this.input?.keyboard) {
       this.input.keyboard.enabled = true
     }
@@ -321,9 +324,14 @@ export class LevelScene extends Phaser.Scene {
     this.antiManager?.destroy()
     this.antiManager = null
     gameAudio.setMusicSpeed(1)
+    gameAudio.setCustomTrack(this.levelPublic.soundtrack ?? null)
+    if (this.levelPublic.soundtrack) {
+      gameAudio.playSoundtrackFanfare(this.levelPublic.soundtrack)
+    }
     this.timeLimit = timeLimitFor(this.levelPublic.parTimeSec)
     this.elapsed = 0
     this.lastTickSecond = 0
+    this.clockSyncTimerSec = 0
     this.walkTimer = 0
     this.walkFrame = 0
     this.activeNearSlot = null
@@ -368,8 +376,43 @@ export class LevelScene extends Phaser.Scene {
       this.syncRemoteMembers(this.coopContext.members, this.coopContext.localUserId)
     }
 
+    let initialElapsedSec = 0
+    let initialRemainingSec = this.timeLimit
+    if (this.coopContext?.startedAt) {
+      const synced = computeRoomClockFromStart(this.coopContext.startedAt, Date.now(), this.timeLimit)
+      this.elapsed = synced.elapsed
+      this.lastTickSecond = Math.floor(synced.elapsed)
+      this.hurryUpTriggered = synced.hurryUp
+      initialElapsedSec = this.lastTickSecond
+      initialRemainingSec = synced.remaining
+
+      if (synced.hurryUp) {
+        gameAudio.setMusicSpeed(HURRY_UP_SPEED_MULTIPLIER)
+      }
+      if (synced.antiActive && !synced.expired) {
+        this.antiSpawned = true
+        this.antiManager = new AntiCharacterManager(this, this.activeSkin, this.activeNickname)
+        this.antiManager.spawn(this.playerContainer.x, this.playerContainer.y)
+      }
+      if (synced.expired) {
+        this.timeExpiredEmitted = true
+        this.inputPaused = true
+        gameAudio.setMusicSpeed(1)
+        gameEvents.emit('TIME_EXPIRED', {
+          levelId: this.levelPublic.id,
+          elapsedSec: this.lastTickSecond,
+        })
+      }
+    }
+
     gameEvents.emit('SLOTS_UPDATED', { filled: Object.keys(this.placements).length, total: this.levelPublic.slots.length })
-    gameEvents.emit('LEVEL_TIMER_TICK', { elapsed: 0, remaining: this.timeLimit, limit: this.timeLimit })
+    gameEvents.emit('LEVEL_TIMER_TICK', {
+      elapsed: initialElapsedSec,
+      remaining: initialRemainingSec,
+      limit: this.timeLimit,
+      hurryUp: this.hurryUpTriggered,
+      antiActive: this.antiSpawned,
+    })
     this.emitPrompt(
       this.coopContext
         ? 'Co-op activo: WASD moverse · [E] recoger/colocar · [1-4] Ping rápido · Pistas compartidas'
@@ -885,6 +928,9 @@ export class LevelScene extends Phaser.Scene {
 
     if (this.inputPaused) {
       this.eWasDown = false
+      if (this.coopContext) {
+        this.updateTimer(delta)
+      }
       return
     }
 
@@ -1015,10 +1061,30 @@ export class LevelScene extends Phaser.Scene {
         gameAudio.playCountdownTick()
       }
 
+      if (this.coopContext?.isHost && remaining > 0) {
+        this.clockSyncTimerSec += 1
+        if (this.clockSyncTimerSec >= 4) {
+          this.clockSyncTimerSec = 0
+          this.emitCoopEvent({
+            kind: 'CLOCK_SYNC',
+            elapsedSec: this.elapsed,
+            remainingSec: remaining,
+            hurryUp: this.hurryUpTriggered,
+            antiActive: this.antiSpawned,
+          })
+        }
+      }
+
       if (remaining <= 0 && !this.timeExpiredEmitted) {
         this.timeExpiredEmitted = true
         this.inputPaused = true
         gameAudio.setMusicSpeed(1)
+        if (this.coopContext?.isHost) {
+          this.emitCoopEvent({
+            kind: 'TIME_SYNC_EXPIRED',
+            levelId: this.levelPublic.id,
+          })
+        }
         gameEvents.emit('TIME_EXPIRED', {
           levelId: this.levelPublic.id,
           elapsedSec: currentSecond,
@@ -1445,6 +1511,17 @@ export class LevelScene extends Phaser.Scene {
   private onCoopMembersUpdated = ({ members, localUserId }: { members: CoopMember[]; localUserId: string }): void => {
     if (!this.isAlive()) return
     this.syncRemoteMembers(members, localUserId)
+    if (this.coopContext?.isHost && !this.timeExpiredEmitted && !this.isDeploying) {
+      const currentSecond = Math.floor(this.elapsed)
+      const remaining = Math.max(0, this.timeLimit - currentSecond)
+      this.emitCoopEvent({
+        kind: 'CLOCK_SYNC',
+        elapsedSec: this.elapsed,
+        remainingSec: remaining,
+        hurryUp: this.hurryUpTriggered,
+        antiActive: this.antiSpawned,
+      })
+    }
   }
 
   private syncRemoteMembers(members: CoopMember[], localUserId: string): void {
@@ -1717,6 +1794,54 @@ export class LevelScene extends Phaser.Scene {
           this.isDeploying = true
           gameAudio.playDeployTrigger()
           this.triggerRocketLiftoff(() => undefined)
+        }
+        break
+      }
+
+      case 'CLOCK_SYNC': {
+        if (!this.coopContext?.isHost && !this.timeExpiredEmitted) {
+          if (Math.abs(this.elapsed - event.elapsedSec) > 1.2) {
+            this.elapsed = event.elapsedSec
+            this.lastTickSecond = Math.floor(event.elapsedSec)
+          }
+          if (event.hurryUp && !this.hurryUpTriggered) {
+            this.hurryUpTriggered = true
+            gameAudio.playHurryUp()
+            gameAudio.setMusicSpeed(HURRY_UP_SPEED_MULTIPLIER)
+            gameEvents.emit('HURRY_UP_TRIGGERED', {
+              levelId: this.levelPublic.id,
+              speedMultiplier: HURRY_UP_SPEED_MULTIPLIER,
+            })
+          }
+          if (event.antiActive && !this.antiSpawned) {
+            this.antiSpawned = true
+            this.antiManager = new AntiCharacterManager(this, this.activeSkin, this.activeNickname)
+            this.antiManager.spawn(this.playerContainer.x, this.playerContainer.y)
+            gameEvents.emit('ANTI_CHARACTER_SPAWNED', {
+              levelId: this.levelPublic.id,
+              skin: this.activeSkin,
+            })
+          }
+          gameEvents.emit('LEVEL_TIMER_TICK', {
+            elapsed: Math.floor(this.elapsed),
+            remaining: event.remainingSec,
+            limit: this.timeLimit,
+            hurryUp: this.hurryUpTriggered,
+            antiActive: this.antiSpawned,
+          })
+        }
+        break
+      }
+
+      case 'TIME_SYNC_EXPIRED': {
+        if (event.levelId === this.levelPublic.id && !this.timeExpiredEmitted) {
+          this.timeExpiredEmitted = true
+          this.inputPaused = true
+          gameAudio.setMusicSpeed(1)
+          gameEvents.emit('TIME_EXPIRED', {
+            levelId: this.levelPublic.id,
+            elapsedSec: Math.floor(this.elapsed),
+          })
         }
         break
       }

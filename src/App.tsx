@@ -7,7 +7,9 @@ import {
   type CoopRoomState,
   type CoopSharedHint,
 } from '../shared/coop-protocol'
-import type { LevelPublic } from '../shared/level-spec'
+import { computeRoomClockFromStart } from '../shared/hazard-rules'
+import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../shared/level-spec'
+import { timeLimitFor } from '../shared/scoring'
 import { getGameApi } from './data/api'
 import { getCoopService } from './data/coop'
 import { PUBLIC_LEVELS } from './data/generated-public-levels'
@@ -53,6 +55,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [coopRoom, setCoopRoom] = useState<CoopRoomState | null>(null)
   const [coopBusy, setCoopBusy] = useState(false)
   const [coopError, setCoopError] = useState<string | null>(null)
+  const [lastAiMeta, setLastAiMeta] = useState<{
+    title: string
+    aiMeta?: AiGenerationMeta
+    soundtrack?: LevelSoundtrack
+  } | null>(null)
   const [inviteCode] = useState<string>(() => {
     if (typeof window === 'undefined') return ''
     const q = new URLSearchParams(window.location.search).get('room')
@@ -121,7 +128,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     })
     game.registry.set('levelPublic', activeLevel)
     game.registry.set('unlockedHintIds', profile.hintsUnlocked)
-    game.registry.set('startPaused', true)
+    game.registry.set('startPaused', showBriefing)
     game.registry.set('playerProfile', {
       nickname: profile.nickname,
       color: profile.color,
@@ -132,6 +139,8 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       ? {
           roomCode: currentCoop.code,
           localUserId: profile.userId,
+          isHost: currentCoop.hostUserId === profile.userId,
+          startedAt: currentCoop.startedAt ?? null,
           members: currentCoop.members,
           initialPlacements: currentCoop.placements,
           initialHints: currentCoop.hints,
@@ -156,7 +165,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy])
 
   const startLevel = useCallback(
-    (level: LevelPublic) => {
+    (level: LevelPublic, options?: { skipBriefing?: boolean }) => {
       if (!profile) return
       setActiveLevel(level)
       setFailedDeploys(0)
@@ -166,7 +175,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setCaughtBy(null)
       setDeployError(null)
       setShowCoopModal(false)
-      setShowBriefing(true)
+      setShowBriefing(!options?.skipBriefing)
       setRunNonce((n) => n + 1)
       setView('playing')
     },
@@ -207,7 +216,14 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           lastStartedAtRef.current = updated.startedAt
           const targetLvl = PUBLIC_LEVELS.find((l) => l.id === updated.levelId)
           if (targetLvl) {
-            startLevel(targetLvl)
+            const snap = computeRoomClockFromStart(
+              updated.startedAt,
+              Date.now(),
+              timeLimitFor(targetLvl.parTimeSec),
+            )
+            if (!snap.expired) {
+              startLevel(targetLvl, { skipBriefing: snap.elapsed >= 4 })
+            }
           }
         }
       },
@@ -251,7 +267,14 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             lastStartedAtRef.current = event.startedAt
             const targetLvl = PUBLIC_LEVELS.find((l) => l.id === event.levelId)
             if (targetLvl) {
-              startLevel(targetLvl)
+              const snap = computeRoomClockFromStart(
+                event.startedAt,
+                Date.now(),
+                timeLimitFor(targetLvl.parTimeSec),
+              )
+              if (!snap.expired) {
+                startLevel(targetLvl, { skipBriefing: snap.elapsed >= 4 })
+              }
             }
           }
         }
@@ -441,6 +464,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     setDeployError(null)
     try {
       const level = await api.generateLevel({ topic, difficulty })
+      setLastAiMeta({
+        title: level.title,
+        aiMeta: level.aiMeta,
+        soundtrack: level.soundtrack,
+      })
       startLevel(level)
     } catch (err) {
       setDeployError(err instanceof Error ? err.message : 'No se pudo generar el nivel')
@@ -479,9 +507,16 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       const joined = await coopService.joinRoom(code, toCoopMember(profile))
       setCoopRoom(joined)
       if (joined.status === 'PLAYING' && joined.startedAt) {
-        lastStartedAtRef.current = joined.startedAt
         const targetLvl = PUBLIC_LEVELS.find((l) => l.id === joined.levelId)
-        if (targetLvl) startLevel(targetLvl)
+        if (targetLvl) {
+          const clock = computeRoomClockFromStart(joined.startedAt, Date.now(), timeLimitFor(targetLvl.parTimeSec))
+          if (clock.expired) {
+            setCoopError('La ronda anterior ya terminó; espera a que el anfitrión inicie la siguiente misión.')
+          } else {
+            lastStartedAtRef.current = joined.startedAt
+            startLevel(targetLvl, { skipBriefing: clock.elapsed >= 4 })
+          }
+        }
       }
     } catch (err) {
       setCoopError(err instanceof Error ? err.message : 'No se pudo unir a la sala')
@@ -587,6 +622,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           profile={profile}
           progress={progress}
           generatingAi={generatingAi}
+          lastAiMeta={lastAiMeta}
           coopRoomCode={coopRoom?.code ?? null}
           coopMemberCount={coopRoom?.members.length ?? 0}
           onSelectLevel={startLevel}
@@ -612,6 +648,8 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             failedDeploys={failedDeploys}
             hintsCount={profile.hintsUnlocked.length}
             isFullscreen={isFullscreen}
+            aiMeta={activeLevel.aiMeta ?? null}
+            soundtrack={activeLevel.soundtrack ?? null}
             coop={coopRoom ? { roomCode: coopRoom.code, members: coopRoom.members } : null}
             onToggleFullscreen={toggleFullscreen}
             onOpenGrimorio={() => setShowHints((v) => !v)}
@@ -717,6 +755,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           playerNickname={profile.nickname}
           playerSkin={profile.skin}
           playerColor={profile.color}
+          coopMode={Boolean(coopRoom)}
           onStart={() => setShowBriefing(false)}
         />
       )}

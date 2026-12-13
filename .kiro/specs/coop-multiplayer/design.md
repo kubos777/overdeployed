@@ -21,6 +21,11 @@ Validado con `zod` tanto en el cliente como en utilidades compartidas:
 - `PING` (`COOP_PINGS[0..3]` en coordenadas `(x, y)`)
 - `DEPLOY_START`, `DEPLOY_RESULT`
 - `ROOM_SYNC` (`levelId`, `status`, `startedAt`)
+- `CLOCK_SYNC` (`elapsedSec`, `remainingSec`, `hurryUp`, `antiActive`) y `TIME_SYNC_EXPIRED` (`levelId`)
+
+### Sincronización autoritativa de reloj (`computeRoomClockFromStart`)
+- Al unirse tarde a una sala en estado `PLAYING`, el cliente calcula `realElapsedSec` desde `CoopRoom.startedAt` aplicando el cambio a `1.5×` tras `HURRY UP` y salta el briefing si ya pasaron `≥ 4 s`.
+- En modo Co-op el reloj nunca se congela por modales locales; el anfitrión emite `CLOCK_SYNC` cada `4 s` y al incorporarse un piloto nuevo, sincronizando `HURRY UP`, `Anti-Piloto` y expiración (`TIME_SYNC_EXPIRED`).
 
 ## 3. Contrato React ↔ Phaser Co-op (`src/game/events.ts`)
 

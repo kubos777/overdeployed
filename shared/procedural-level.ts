@@ -1,4 +1,4 @@
-import { LevelSpecSchema, type LevelSpec, type Service } from './level-spec'
+import { LevelSpecSchema, type LevelSoundtrack, type LevelSpec, type Service } from './level-spec'
 
 export const AI_TOPICS = [
   'Proyectos, equipo y control de gastos',
@@ -326,6 +326,7 @@ export function generateProceduralLevel(
   const topicSlug = slugifyTopic(matched.topic)
   const levelId = `gen-${topicSlug}-d${difficulty}-${seed}`
   const parTimeSec = 75 + chosenSlots.length * 10
+  const soundtrack = composeProceduralSoundtrack(matched.topic, seed)
 
   return LevelSpecSchema.parse({
     id: levelId,
@@ -340,5 +341,41 @@ export function generateProceduralLevel(
     cards: shuffledCards,
     answer,
     hints,
+    soundtrack,
+    aiMeta: {
+      source: 'procedural',
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      generatedAt: new Date().toISOString(),
+    },
   })
+}
+
+export function composeProceduralSoundtrack(topic: string, seed: number): LevelSoundtrack {
+  const scales: ReadonlyArray<readonly number[]> = [
+    [261.63, 311.13, 349.23, 392.0, 466.16, 523.25], // menor pentatónica
+    [293.66, 329.63, 392.0, 440.0, 493.88, 587.33], // dórica arcade
+    [246.94, 293.66, 369.99, 440.0, 493.88, 587.33], // espacial si-menor
+    [329.63, 392.0, 440.0, 493.88, 659.25, 783.99], // mi menor chiptune
+  ]
+  const waveforms: ReadonlyArray<'square' | 'triangle' | 'sawtooth'> = ['square', 'triangle', 'sawtooth']
+  const hash = Array.from(topic).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, seed >>> 0)
+  const scale = scales[hash % scales.length]!
+  const waveform = waveforms[(hash >>> 3) % waveforms.length]!
+  const bpm = 112 + ((hash >>> 5) % 48)
+
+  const notes: number[] = []
+  let cur = hash
+  for (let i = 0; i < 12; i++) {
+    cur = (cur * 1664525 + 1013904223) >>> 0
+    notes.push(scale[cur % scale.length]!)
+  }
+
+  return {
+    name: `Pulso ${topic.split(' ')[0]} #${seed % 100}`,
+    bpm,
+    waveform,
+    notes,
+  }
 }

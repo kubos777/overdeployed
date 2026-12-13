@@ -11,14 +11,15 @@ Generación confiable de niveles dinámicos para el modo **"Reto Generado"** usa
 3. **Rate limit (`RateLimit`):** contador por `pk = ${userId}#${YYYYMMDDHH}` con TTL de 2 horas y máximo `5` generaciones por usuario por hora.
 4. **Invocación a Amazon Bedrock (Converse API):**
    - Solo si `process.env.BEDROCK_MODEL_ID` está definido (nunca hardcodeado) y no se excedió el rate limit.
-   - Usa `BedrockRuntimeClient` + `ConverseCommand` con `maxTokens: 1800`, `temperature: 0.4`, pasando los `serviceId` válidos de `content/services.json` y el esquema esperado.
-   - Valida la respuesta JSON con `LevelSpecSchema.safeParse(...)` y verifica que todos los `serviceId` existan en el catálogo.
-   - Si falla el parseo o validación, reintenta hasta `2` veces incluyendo los errores exactos de `zod` en el mensaje al modelo.
-5. **Fallback silencioso:** si `BEDROCK_MODEL_ID` está vacío, se alcanzó el límite de 5/h, hubo timeout o Bedrock falló tras reintentos, genera el nivel con `generateProceduralLevel({ topic, difficulty, seed }, services)` en `shared/procedural-level.ts`. El jugador nunca ve un error.
+   - Usa `BedrockRuntimeClient` + `ConverseCommand` con `maxTokens: 2000`, `temperature: 0.35`, enviando un esqueleto JSON exacto (incluyendo `soundtrack` chiptune 8-bit) y los `serviceId` válidos de `content/services.json`.
+   - Normaliza campos defensivamente y valida con `LevelSpecSchema.safeParse(...)` y catálogo conocido; si falla, reintenta hasta `2` veces incluyendo los errores exactos de `zod`.
+   - Acumula `inputTokens`, `outputTokens` y `totalTokens` en `aiMeta` y registra evento estructurado `bedrock_generate_level` en CloudWatch Logs.
+5. **Melodía 8-bit y telemetría (`soundtrack`, `aiMeta`):**
+   - Tanto Bedrock como `composeProceduralSoundtrack` generan un arreglo de notas chiptune (`bpm`, `waveform`, `notes`) reproducible en `src/game/audio.ts` y previsualizable en `MissionBriefingModal` / `LevelMap`.
+   - El origen (`bedrock` | `cache` | `procedural`) y consumo de tokens se muestran en la UI (`Hud`, `MissionBriefingModal`, `LevelMap`) y en CloudWatch (`AWS/Bedrock` + logs de Lambda).
 6. **Almacenamiento seguro:**
    - Guarda `{ levelId, spec }` completo (con `answer`) en `LevelAnswers` (IAM-only).
-   - Guarda `toPublicLevel(spec)` en `GeneratedLevel` (`publicSpec`, sin `answer`).
-   - Devuelve `JSON.stringify(toPublicLevel(spec))` al cliente.
+   - Guarda `toPublicLevel(spec)` en `GeneratedLevel` (`publicSpec`, sin `answer`); en lecturas desde caché reescribe `aiMeta.source = 'cache'` con `0` tokens consumidos.
 
 ---
 

@@ -4,6 +4,8 @@ import type { LevelPublic } from '../../shared/level-spec'
 export interface CoopRegistryContext {
   roomCode: string
   localUserId: string
+  isHost: boolean
+  startedAt: string | null
   members: CoopMember[]
   initialPlacements: Record<string, string>
   initialHints: CoopSharedHint[]
