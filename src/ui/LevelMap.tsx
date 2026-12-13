@@ -20,6 +20,7 @@ interface LevelMapProps {
   onOpenCoop: () => void
   onOpenLeaderboard: () => void
   onOpenHints: () => void
+  onOpenFinale?: () => void
   onEditCharacter: () => void
   onSignOut: () => void
 }
@@ -50,6 +51,7 @@ export function LevelMap({
   onOpenCoop,
   onOpenLeaderboard,
   onOpenHints,
+  onOpenFinale,
   onEditCharacter,
   onSignOut,
 }: LevelMapProps): React.ReactElement {
@@ -77,6 +79,7 @@ export function LevelMap({
 
   const totalScore = levels.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestScore ?? 0), 0)
   const totalStars = levels.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestStars ?? 0), 0)
+  const hasBeatenFinal = (progress['level-10']?.bestStars ?? 0) >= 1
   const maxStars = levels.length * 3
   const starPct = Math.round((totalStars / Math.max(1, maxStars)) * 100)
   const avatarSkin = VALID_SKINS.has(profile.skin) ? profile.skin : 'cody'
@@ -160,6 +163,18 @@ export function LevelMap({
                 <PixelIcon name={mapMusicOn ? 'music' : 'mute'} size={14} />
                 <span>{mapMusicOn ? 'OST Mapa' : 'Silencio'}</span>
               </button>
+              {hasBeatenFinal && onOpenFinale && (
+                <button
+                  type="button"
+                  className="retro-btn retro-btn-primary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={onOpenFinale}
+                  title="Ver cinemática final Guardián de AWS"
+                >
+                  <PixelIcon name="moon" size={14} />
+                  <span>Guardián AWS</span>
+                </button>
+              )}
               {onBackToStart && (
                 <button
                   type="button"

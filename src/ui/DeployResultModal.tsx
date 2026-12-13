@@ -15,9 +15,11 @@ interface DeployResultModalProps {
   failedDeploys: number
   levelTitle: string
   hasNextLevel: boolean
+  isFinalLevel?: boolean
   onRetry: () => void
   onRestartLevel: () => void
   onNextLevel: () => void
+  onOpenFinale?: () => void
   onExitToMap: () => void
 }
 
@@ -30,9 +32,11 @@ export function DeployResultModal({
   failedDeploys,
   levelTitle,
   hasNextLevel,
+  isFinalLevel = false,
   onRetry,
   onRestartLevel,
   onNextLevel,
+  onOpenFinale,
   onExitToMap,
 }: DeployResultModalProps): React.ReactElement {
   const isCaught = Boolean(caughtBy)
@@ -98,15 +102,19 @@ export function DeployResultModal({
                     ? 'bolt'
                     : defeatedBy === 'shooting-star'
                       ? 'spark'
-                      : caughtBy === 'anti-character'
+                      : defeatedBy === 'duke'
                         ? 'skull'
-                        : caughtBy === 'spirit'
-                          ? 'ghost'
-                          : timedOut
-                            ? 'clock'
-                            : passed
-                              ? 'moon'
-                              : 'bolt'
+                        : defeatedBy === 'snake'
+                          ? 'bolt'
+                          : caughtBy === 'anti-character'
+                            ? 'skull'
+                            : caughtBy === 'spirit'
+                              ? 'ghost'
+                              : timedOut
+                                ? 'clock'
+                                : passed
+                                  ? 'moon'
+                                  : 'bolt'
             }
             size={18}
           />
@@ -119,17 +127,21 @@ export function DeployResultModal({
                   ? '¡DESCARGA LÁSER CRÍTICA!'
                   : defeatedBy === 'shooting-star'
                     ? '¡GOLPE DE ESTRELLA FUGAZ!'
-                    : caughtBy === 'anti-character'
-                      ? '¡ATRAPADO POR EL ANTI-PILOTO!'
-                      : caughtBy === 'spirit'
-                        ? '¡ATRAPADO POR UN ESPÍRITU!'
-                        : timedOut
-                          ? 'TIEMPO AGOTADO'
-                          : passed
-                            ? result?.stars === 3
-                              ? '¡DEPLOY PERFECTO!'
-                              : '¡ATERRIZAJE FORZOSO!'
-                            : 'DEPLOY FALLIDO'}
+                    : defeatedBy === 'duke'
+                      ? '¡DERROTADO POR JAVA DUKE!'
+                      : defeatedBy === 'snake'
+                        ? '¡DERROTADO POR SERPIENTES!'
+                        : caughtBy === 'anti-character'
+                          ? '¡ATRAPADO POR EL ANTI-PILOTO!'
+                          : caughtBy === 'spirit'
+                            ? '¡ATRAPADO POR UN ESPÍRITU!'
+                            : timedOut
+                              ? 'TIEMPO AGOTADO'
+                              : passed
+                                ? result?.stars === 3
+                                  ? '¡DEPLOY PERFECTO!'
+                                  : '¡ATERRIZAJE FORZOSO!'
+                                : 'DEPLOY FALLIDO'}
           </span>
         </h2>
 
@@ -188,7 +200,11 @@ export function DeployResultModal({
                     ? 'Un asteroide agotó por completo tu barra de energía.'
                     : defeatedBy === 'laser'
                       ? 'Las compuertas láser agotaron tu barra de energía.'
-                      : 'Una estrella fugaz agotó tu barra de energía.'}{' '}
+                      : defeatedBy === 'duke'
+                        ? 'Los Java Dukes agotaron tu barra de energía en el Sector 09.'
+                        : defeatedBy === 'snake'
+                          ? 'Las serpientes espaciales agotaron tu barra de energía.'
+                          : 'Una estrella fugaz agotó tu barra de energía.'}{' '}
                   Tendrás que reiniciar el sector para intentarlo de nuevo.
                 </div>
               )}
@@ -233,6 +249,17 @@ export function DeployResultModal({
               {passed && hasNextLevel && (
                 <button type="button" className="retro-btn retro-btn-primary" onClick={onNextLevel}>
                   Siguiente sector →
+                </button>
+              )}
+              {passed && isFinalLevel && onOpenFinale && (
+                <button
+                  type="button"
+                  className="retro-btn retro-btn-primary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={onOpenFinale}
+                >
+                  <PixelIcon name="moon" size={14} />
+                  <span>CONQUISTAR LA LUNA · FINAL ▶</span>
                 </button>
               )}
             </div>

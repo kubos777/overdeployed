@@ -2,25 +2,34 @@ import { describe, expect, it } from 'vitest'
 import {
   ANTI_CHAR_REMAINING_SEC,
   HEAL_POTION_AMOUNT,
-  HURRY_UP_ELAPSED_SEC,
+  HURRY_UP_REMAINING_SEC,
   HURRY_UP_SPEED_MULTIPLIER,
   PLAYER_MAX_HP,
   advanceClock,
   applyDamage,
   applyHeal,
   computeRoomClockFromStart,
+  hurryUpTriggerElapsed,
   pickFurthestCorner,
   shouldSpawnAntiCharacter,
   shouldTriggerHurryUp,
 } from './hazard-rules'
 
 describe('hazard-rules', () => {
-  it('activa HURRY UP a los 90 segundos en niveles estándar (180s y 360s)', () => {
-    expect(HURRY_UP_ELAPSED_SEC).toBe(90)
+  it('activa HURRY UP cuando resta exactamente 01:30 (90s) en cualquier límite estándar', () => {
+    expect(HURRY_UP_REMAINING_SEC).toBe(90)
+    // Límite 180s (03:00): dispara en elapsed = 90s (resta 01:30)
     expect(shouldTriggerHurryUp(89.9, 180)).toBe(false)
     expect(shouldTriggerHurryUp(90, 180)).toBe(true)
-    expect(shouldTriggerHurryUp(89.9, 360)).toBe(false)
-    expect(shouldTriggerHurryUp(90, 360)).toBe(true)
+    // Límite 300s (05:00, Nivel 9): NO dispara en 03:30 restante (90s transcurridos); dispara en 01:30 restante (210s)
+    expect(hurryUpTriggerElapsed(300)).toBe(210)
+    expect(shouldTriggerHurryUp(90, 300)).toBe(false)
+    expect(shouldTriggerHurryUp(209.9, 300)).toBe(false)
+    expect(shouldTriggerHurryUp(210, 300)).toBe(true)
+    // Límite 360s (06:00, Nivel 10): dispara en 01:30 restante (270s)
+    expect(hurryUpTriggerElapsed(360)).toBe(270)
+    expect(shouldTriggerHurryUp(269, 360)).toBe(false)
+    expect(shouldTriggerHurryUp(270, 360)).toBe(true)
     // En retos más cortos activa como máximo a la mitad del límite
     expect(shouldTriggerHurryUp(59, 120)).toBe(false)
     expect(shouldTriggerHurryUp(60, 120)).toBe(true)
@@ -83,6 +92,16 @@ describe('hazard-rules', () => {
     // Fecha inválida / futura
     expect(computeRoomClockFromStart('not-a-date', startMs, 180).elapsed).toBe(0)
     expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs - 5_000, 180).elapsed).toBe(0)
+
+    // Nivel 9 (300s): 90s reales todavía faltan 03:30 => NO hurryUp; 210s reales resta 01:30 => SÍ hurryUp
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 90_000, 300).hurryUp).toBe(false)
+    expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs + 210_000, 300)).toEqual({
+      elapsed: 210,
+      remaining: 90,
+      hurryUp: true,
+      antiActive: false,
+      expired: false,
+    })
   })
 
   it('aplica daño y curación respetando límites de salud [0..100]', () => {

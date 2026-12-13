@@ -290,7 +290,60 @@ export function generateRetroTextures(scene: Phaser.Scene): void {
     ctx.fillRect(11, 16, 6, 2)
   })
 
-  // 12. Partícula pixelada
+  // 12. Enemigo Java Duke (2 frames pixel-art para Sector 09)
+  for (const frame of [0, 1] as const) {
+    createCanvasTexture(scene, `boss-duke-${frame}`, 32, 32, (ctx) => {
+      // Gorro/cabeza triangular negra estilo Duke
+      ctx.fillStyle = '#090612'
+      ctx.fillRect(14, 2, 4, 3)
+      ctx.fillRect(12, 5, 8, 3)
+      ctx.fillRect(10, 8, 12, 4)
+      ctx.fillRect(8, 12, 16, 4)
+      ctx.fillStyle = '#1f2937'
+      ctx.fillRect(14, 4, 2, 5)
+      ctx.fillRect(12, 9, 3, 4)
+
+      // Cuerpo blanco redondeado con sombra suave
+      ctx.fillStyle = '#f7f0e1'
+      ctx.fillRect(7, 16, 18, 9)
+      ctx.fillRect(8, 25, 6, 3)
+      ctx.fillRect(18, 25, 6, 3)
+      ctx.fillStyle = '#cbd5e1'
+      ctx.fillRect(19, 17, 6, 8)
+      ctx.fillRect(9, 24, 14, 2)
+
+      // Patitas animadas por frame
+      ctx.fillStyle = '#e2e8f0'
+      if (frame === 0) {
+        ctx.fillRect(8, 27, 5, 2)
+        ctx.fillRect(19, 26, 5, 2)
+      } else {
+        ctx.fillRect(8, 26, 5, 2)
+        ctx.fillRect(19, 27, 5, 2)
+      }
+
+      // Brazos negros en jarras sobre la cintura
+      ctx.fillStyle = '#090612'
+      ctx.fillRect(4, 14, 4, 2)
+      ctx.fillRect(3, 16, 3, 4)
+      ctx.fillRect(4, 20, 4, 2)
+      ctx.fillRect(24, 14, 4, 2)
+      ctx.fillRect(26, 16, 3, 4)
+      ctx.fillRect(24, 20, 4, 2)
+
+      // Nariz esférica roja brillante característica de Duke
+      ctx.fillStyle = '#991b1b'
+      ctx.fillRect(11, 10, 10, 9)
+      ctx.fillStyle = '#ef4444'
+      ctx.fillRect(12, 10, 8, 8)
+      ctx.fillStyle = '#ff6b6b'
+      ctx.fillRect(13, 11, 4, 4)
+      ctx.fillStyle = '#f7f0e1'
+      ctx.fillRect(13, 11, 2, 2)
+    })
+  }
+
+  // 13. Partícula pixelada
   createCanvasTexture(scene, 'pixel-dot', 4, 4, (ctx) => {
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, 4, 4)

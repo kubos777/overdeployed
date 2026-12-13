@@ -1,3 +1,4 @@
+export const HURRY_UP_REMAINING_SEC = 90
 export const HURRY_UP_ELAPSED_SEC = 90
 export const HURRY_UP_SPEED_MULTIPLIER = 1.5
 export const ANTI_CHAR_REMAINING_SEC = 60
@@ -6,10 +7,12 @@ export const PLAYER_MAX_HP = 100
 export const DAMAGE_LASER_GATE = 15
 export const DAMAGE_ASTEROID = 25
 export const DAMAGE_SHOOTING_STAR = 20
+export const DAMAGE_DUKE = 18
+export const DAMAGE_SNAKE = 15
 export const HEAL_POTION_AMOUNT = 35
 export const PLAYER_INVULN_MS = 1_200
 
-export type DamageSource = 'laser' | 'asteroid' | 'shooting-star'
+export type DamageSource = 'laser' | 'asteroid' | 'shooting-star' | 'duke' | 'snake'
 
 export function applyDamage(currentHp: number, amount: number): { hp: number; defeated: boolean } {
   const safeAmount = Math.max(0, amount)
@@ -35,9 +38,13 @@ export interface ArenaBounds {
   maxY: number
 }
 
+export function hurryUpTriggerElapsed(timeLimitSec: number): number {
+  const remainingTrigger = Math.min(HURRY_UP_REMAINING_SEC, Math.floor(timeLimitSec * 0.5))
+  return Math.max(0, timeLimitSec - remainingTrigger)
+}
+
 export function shouldTriggerHurryUp(elapsedSec: number, timeLimitSec: number): boolean {
-  const threshold = Math.min(HURRY_UP_ELAPSED_SEC, Math.floor(timeLimitSec * 0.5))
-  return elapsedSec >= threshold
+  return elapsedSec >= hurryUpTriggerElapsed(timeLimitSec)
 }
 
 export function shouldSpawnAntiCharacter(remainingSec: number, hurryUpActive: boolean): boolean {
@@ -74,7 +81,7 @@ export function computeRoomClockFromStart(
   }
 
   const realElapsedSec = Math.max(0, (nowMs - startMs) / 1000)
-  const hurryThreshold = Math.min(HURRY_UP_ELAPSED_SEC, Math.floor(timeLimitSec * 0.5))
+  const hurryThreshold = hurryUpTriggerElapsed(timeLimitSec)
   const clockElapsed =
     realElapsedSec <= hurryThreshold
       ? realElapsedSec

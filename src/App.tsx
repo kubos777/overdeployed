@@ -27,6 +27,7 @@ import { Leaderboard } from './ui/Leaderboard'
 import { LevelMap } from './ui/LevelMap'
 import { MissionBriefingModal } from './ui/MissionBriefingModal'
 import { StartScreen } from './ui/StartScreen'
+import { VictoryFinaleModal } from './ui/VictoryFinaleModal'
 import type { LevelProgressData, PlayerProfileData } from './ui/types'
 
 type AppView = 'loading' | 'start-screen' | 'character-editor' | 'level-map' | 'playing'
@@ -55,6 +56,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [showHints, setShowHints] = useState(false)
   const [showLeaderboard, setShowLeaderboard] = useState(false)
   const [showBriefing, setShowBriefing] = useState(false)
+  const [showFinale, setShowFinale] = useState(false)
   const [showCoopModal, setShowCoopModal] = useState(false)
   const [coopInitialTab, setCoopInitialTab] = useState<'create' | 'join'>('create')
   const [coopRoom, setCoopRoom] = useState<CoopRoomState | null>(null)
@@ -186,6 +188,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     if (view !== 'playing') return
     const paused =
       showBriefing ||
+      showFinale ||
       showHints ||
       showCoopModal ||
       deployPending ||
@@ -195,7 +198,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       defeatedBy !== null
     gameRef.current?.registry.set('startPaused', paused)
     gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy, defeatedBy])
+  }, [view, showBriefing, showFinale, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy, defeatedBy])
 
   const startLevel = useCallback(
     (level: LevelPublic, options?: { skipBriefing?: boolean }) => {
@@ -210,6 +213,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDefeatedBy(null)
       setDeployError(null)
       setShowCoopModal(false)
+      setShowFinale(false)
       setShowBriefing(!options?.skipBriefing)
       setRunNonce((n) => n + 1)
       setView('playing')
@@ -711,6 +715,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           onOpenHints={() => setShowHints(true)}
+          onOpenFinale={() => setShowFinale(true)}
           onEditCharacter={() => {
             editorReturnViewRef.current = 'level-map'
             setView('character-editor')
@@ -790,6 +795,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               failedDeploys={failedDeploys}
               levelTitle={activeLevel.title}
               hasNextLevel={Boolean(nextLevel)}
+              isFinalLevel={activeLevel.id === 'level-10'}
               onRetry={() => {
                 if (deployResult && deployResult.stars >= 1) {
                   startLevel(activeLevel)
@@ -812,6 +818,10 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
                     startLevel(nextLevel)
                   }
                 }
+              }}
+              onOpenFinale={() => {
+                setDeployResult(null)
+                setShowFinale(true)
               }}
               onExitToMap={() => {
                 if (document.fullscreenElement) {
@@ -837,7 +847,40 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               onStart={() => setShowBriefing(false)}
             />
           )}
+
+          {showFinale && (
+            <VictoryFinaleModal
+              playerNickname={profile.nickname}
+              playerSkin={profile.skin}
+              playerColor={profile.color}
+              totalStars={PUBLIC_LEVELS.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestStars ?? 0), 0)}
+              totalScore={PUBLIC_LEVELS.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestScore ?? 0), 0)}
+              onCloseToMap={() => {
+                if (document.fullscreenElement) {
+                  void document.exitFullscreen().catch(() => undefined)
+                }
+                setShowFinale(false)
+                setDeployPending(false)
+                setDeployResult(null)
+                setTimedOut(false)
+                setCaughtBy(null)
+                setDefeatedBy(null)
+                setView('level-map')
+              }}
+            />
+          )}
         </div>
+      )}
+
+      {view !== 'playing' && showFinale && profile && (
+        <VictoryFinaleModal
+          playerNickname={profile.nickname}
+          playerSkin={profile.skin}
+          playerColor={profile.color}
+          totalStars={PUBLIC_LEVELS.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestStars ?? 0), 0)}
+          totalScore={PUBLIC_LEVELS.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestScore ?? 0), 0)}
+          onCloseToMap={() => setShowFinale(false)}
+        />
       )}
 
       {view !== 'playing' && showHints && profile && (

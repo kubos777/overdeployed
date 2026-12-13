@@ -2,6 +2,7 @@ import type { LevelSoundtrack } from '../../shared/level-spec'
 import {
   MAP_ADVENTURE_TRACK,
   SECTOR_SOUNDTRACKS,
+  VICTORY_FINALE_TRACK,
   toDualVoiceFromAiTrack,
   type DualVoiceTrack,
 } from './soundtracks'
@@ -31,6 +32,8 @@ class RetroAudioEngine {
   private mapMusicEnabled = true
   private mapMusicTimer: number | null = null
   private mapMusicStep = 0
+  private finaleTimer: number | null = null
+  private finaleStep = 0
   private musicListeners: Set<() => void> = new Set()
 
   private ensureContext(): AudioContext | null {
@@ -451,6 +454,24 @@ class RetroAudioEngine {
     ])
   }
 
+  playDukeHit(): void {
+    this.playNoiseBurst(0.14, 'bandpass', 580, 160, 0.1)
+    this.playSequence([
+      { freq: 340, duration: 0.06, type: 'square', gain: 0.08 },
+      { freq: 220, duration: 0.08, type: 'sawtooth', gain: 0.085, delay: 0.05 },
+      { freq: 140, duration: 0.14, type: 'square', gain: 0.09, delay: 0.11 },
+    ])
+  }
+
+  playSnakeSteal(): void {
+    this.playNoiseBurst(0.22, 'highpass', 2200, 750, 0.12)
+    this.playSequence([
+      { freq: 780, duration: 0.06, type: 'sawtooth', gain: 0.08 },
+      { freq: 440, duration: 0.07, type: 'sawtooth', gain: 0.08, delay: 0.05 },
+      { freq: 195, duration: 0.14, type: 'square', gain: 0.09, delay: 0.11 },
+    ])
+  }
+
   subscribeMusicChange(listener: () => void): () => void {
     this.musicListeners.add(listener)
     return () => {
@@ -484,6 +505,7 @@ class RetroAudioEngine {
       this.stopMusicLoop()
       this.stopTitleAmbience()
       this.stopMapAdventureMusic()
+      this.stopFinaleMusic()
     } else if (this.musicEnabled) {
       this.startMusicLoop()
     }
@@ -570,6 +592,7 @@ class RetroAudioEngine {
     if (typeof window === 'undefined' || this.muted || !this.mapMusicEnabled) return
     this.stopTitleAmbience()
     this.stopMusicLoop()
+    this.stopFinaleMusic()
     const ctx = this.ensureContext()
     if (!ctx || ctx.state === 'suspended') {
       return
@@ -595,6 +618,39 @@ class RetroAudioEngine {
     if (this.mapMusicTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(this.mapMusicTimer)
       this.mapMusicTimer = null
+    }
+  }
+
+  startFinaleMusic(): void {
+    if (typeof window === 'undefined' || this.muted) return
+    this.stopTitleAmbience()
+    this.stopMapAdventureMusic()
+    this.stopMusicLoop()
+    const ctx = this.ensureContext()
+    if (!ctx || ctx.state === 'suspended') {
+      return
+    }
+    if (this.finaleTimer !== null) return
+
+    const track = VICTORY_FINALE_TRACK
+    const intervalMs = Math.max(95, Math.round(60_000 / track.bpm / 2))
+
+    const tick = () => {
+      if (this.muted) return
+      const activeCtx = this.ensureContext()
+      if (!activeCtx || activeCtx.state === 'suspended') return
+      this.playDualVoiceStep(track, this.finaleStep, intervalMs)
+      this.finaleStep++
+    }
+
+    tick()
+    this.finaleTimer = window.setInterval(tick, intervalMs)
+  }
+
+  stopFinaleMusic(): void {
+    if (this.finaleTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.finaleTimer)
+      this.finaleTimer = null
     }
   }
 
@@ -635,6 +691,7 @@ class RetroAudioEngine {
     if (typeof window === 'undefined' || this.muted || !this.titleAmbienceEnabled) return
     this.stopMusicLoop()
     this.stopMapAdventureMusic()
+    this.stopFinaleMusic()
     const ctx = this.ensureContext()
     if (!ctx || ctx.state === 'suspended') {
       return
@@ -743,6 +800,7 @@ class RetroAudioEngine {
     if (typeof window === 'undefined' || this.musicTimer !== null) return
     this.stopTitleAmbience()
     this.stopMapAdventureMusic()
+    this.stopFinaleMusic()
     const track = this.activeLevelTrack ?? SECTOR_SOUNDTRACKS['level-01']!
     const baseMs = Math.round(60_000 / track.bpm / 2)
     const intervalMs = Math.max(75, Math.round(baseMs / this.musicSpeedMultiplier))

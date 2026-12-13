@@ -2,8 +2,10 @@ import Phaser from 'phaser'
 import { COOP_PINGS, type CoopEvent, type CoopMember } from '../../../shared/coop-protocol'
 import {
   DAMAGE_ASTEROID,
+  DAMAGE_DUKE,
   DAMAGE_LASER_GATE,
   DAMAGE_SHOOTING_STAR,
+  DAMAGE_SNAKE,
   HEAL_POTION_AMOUNT,
   HURRY_UP_SPEED_MULTIPLIER,
   PLAYER_INVULN_MS,
@@ -20,9 +22,11 @@ import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { timeLimitFor } from '../../../shared/scoring'
 import { gameAudio } from '../audio'
 import { AntiCharacterManager } from '../entities/AntiCharacter'
+import { DukeEnemyManager } from '../entities/DukeEnemy'
 import { HintOrbManager } from '../entities/HintOrb'
 import { PowerUpManager } from '../entities/PowerUpManager'
 import { ShootingStarManager } from '../entities/ShootingStar'
+import { SpaceSnakeManager } from '../entities/SpaceSnake'
 import { gameEvents, type CoopRegistryContext, type DeployResultPayload, type LoadLevelPayload } from '../events'
 import {
   DIAGRAM,
@@ -70,6 +74,8 @@ interface CardState {
   categoryColor: number
   x: number
   y: number
+  homeX: number
+  homeY: number
   placedIn: string | null
   heldByUserId: string | null
   container: Phaser.GameObjects.Container
@@ -211,6 +217,8 @@ export class LevelScene extends Phaser.Scene {
   private antiManager: AntiCharacterManager | null = null
   private shootingStarManager: ShootingStarManager | null = null
   private powerUpManager: PowerUpManager | null = null
+  private dukeManager: DukeEnemyManager | null = null
+  private snakeManager: SpaceSnakeManager | null = null
 
   private heldCard: CardState | null = null
   private placements: Record<string, string> = {}
@@ -354,6 +362,10 @@ export class LevelScene extends Phaser.Scene {
     this.shootingStarManager = null
     this.powerUpManager?.destroyAll()
     this.powerUpManager = null
+    this.dukeManager?.destroyAll()
+    this.dukeManager = null
+    this.snakeManager?.destroyAll()
+    this.snakeManager = null
     gameAudio.stopLevelMusic()
     gameAudio.setMusicSpeed(1)
     gameAudio.setLevelTrack(null)
@@ -410,6 +422,10 @@ export class LevelScene extends Phaser.Scene {
     this.shootingStarManager = null
     this.powerUpManager?.destroyAll()
     this.powerUpManager = null
+    this.dukeManager?.destroyAll()
+    this.dukeManager = null
+    this.snakeManager?.destroyAll()
+    this.snakeManager = null
     gameAudio.stopTitleAmbience()
     gameAudio.stopMapAdventureMusic()
     gameAudio.setMusicSpeed(1)
@@ -460,6 +476,12 @@ export class LevelScene extends Phaser.Scene {
     )
     this.shootingStarManager = new ShootingStarManager(this, this.levelPublic.order, this.levelPublic.difficulty)
     this.powerUpManager = new PowerUpManager(this, this.mazeLayout.walls)
+    if (this.levelPublic.id === 'level-09') {
+      this.dukeManager = new DukeEnemyManager(this, this.mazeLayout.walls)
+    }
+    if (this.levelPublic.id === 'level-10') {
+      this.snakeManager = new SpaceSnakeManager(this)
+    }
 
     if (this.coopContext) {
       for (const hint of this.coopContext.initialHints) {
@@ -884,6 +906,8 @@ export class LevelScene extends Phaser.Scene {
         categoryColor,
         x,
         y,
+        homeX: x,
+        homeY: y,
         placedIn: null,
         heldByUserId: null,
         container,
@@ -1268,12 +1292,18 @@ export class LevelScene extends Phaser.Scene {
       this.emitPrompt(`☄️ ¡Impacto de asteroide! −${taken} HP`)
     } else if (source === 'shooting-star') {
       this.emitPrompt(`🌠 ¡Estrella fugaz! −${taken} HP`)
+    } else if (source === 'duke') {
+      this.emitPrompt(`☕ ¡Java Duke te golpeó! −${taken} HP`)
+    } else if (source === 'snake') {
+      this.emitPrompt(`🐍 ¡Serpiente espacial! −${taken} HP`)
     } else {
       this.emitPrompt(`⚡ ¡Compuerta láser cerrada! −${taken} HP`)
     }
 
     if (source === 'asteroid') gameAudio.playAsteroidHit()
     else if (source === 'shooting-star') gameAudio.playMeteorHit()
+    else if (source === 'duke') gameAudio.playDukeHit()
+    else if (source === 'snake') gameAudio.playSnakeSteal()
     else gameAudio.playLaserBlocked()
 
     this.cameras.main.shake(source === 'asteroid' ? 180 : 120, source === 'asteroid' ? 0.006 : 0.004)
@@ -1319,6 +1349,30 @@ export class LevelScene extends Phaser.Scene {
           290,
         )
       }
+
+      const dukeHit = this.dukeManager?.update(delta, time, px, py) ?? null
+      if (dukeHit) {
+        const dx = px - dukeHit.x
+        const dy = py - dukeHit.y
+        const len = Math.max(1, Math.hypot(dx, dy))
+        this.damagePlayer(DAMAGE_DUKE, 'duke', (dx / len) * 430, (dy / len) * 430, 270)
+      }
+
+      if (this.snakeManager) {
+        const filledSlots = this.slotStates
+          .filter((s) => s.cardId !== null)
+          .map((s) => ({ slotId: s.slotId, px: s.px, py: s.py }))
+        const snakeRes = this.snakeManager.update(delta, time, px, py, filledSlots)
+        if (snakeRes.stolenSlotId) {
+          this.handleSnakeStealSlot(snakeRes.stolenSlotId, snakeRes.stolenColor)
+        }
+        if (snakeRes.playerHit) {
+          const dx = px - snakeRes.playerHit.x
+          const dy = py - snakeRes.playerHit.y
+          const len = Math.max(1, Math.hypot(dx, dy))
+          this.damagePlayer(DAMAGE_SNAKE, 'snake', (dx / len) * 450, (dy / len) * 450, 280)
+        }
+      }
     }
 
     const pickedPowerUp = this.powerUpManager?.update(delta, time, px, py, this.playerHp, this.speedBootsActive) ?? null
@@ -1340,6 +1394,29 @@ export class LevelScene extends Phaser.Scene {
       )
       this.syncPlayerHealthVisuals(healRes.healed, 'potion')
     }
+  }
+
+  private handleSnakeStealSlot(slotId: string, neonColor: number): void {
+    const slot = this.slotStates.find((s) => s.slotId === slotId)
+    if (!slot || !slot.cardId) return
+    const card = this.cardStates.find((c) => c.cardId === slot.cardId)
+    if (!card) return
+
+    this.unplaceCardFromSlot(card, slot)
+    const candX = Phaser.Math.Clamp(slot.px + 68, 72, WORLD.width - 72)
+    const candY = Phaser.Math.Clamp(slot.py + 30, 86, WORLD.height - 96)
+    const blocked = this.collidesWithMaze(candX, candY).hit
+    const dropX = blocked ? card.homeX : candX
+    const dropY = blocked ? card.homeY : candY
+
+    this.dropCard(card, dropX, dropY)
+    gameAudio.playSnakeSteal()
+    this.cameras.main.shake(120, 0.003)
+    this.spawnSparkles(slot.px, slot.py, neonColor)
+    this.showFloatingText(slot.px, slot.py, '🐍 ¡DESCONECTADO!', '#ffd166')
+    this.emitPrompt(`🐍 ¡Una serpiente espacial quitó ${card.serviceName} de un nodo! Recógelo y vuelve a conectarlo`)
+    this.emitCoopEvent({ kind: 'CARD_UNPLACE', slotId: slot.slotId, cardId: card.cardId })
+    this.emitCoopEvent({ kind: 'CARD_DROP', cardId: card.cardId, x: dropX, y: dropY })
   }
 
   private updateEdgePulses(delta: number): void {

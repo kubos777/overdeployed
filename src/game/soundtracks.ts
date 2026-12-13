@@ -82,6 +82,29 @@ export const MAP_ADVENTURE_TRACK: DualVoiceTrack = {
   ],
 }
 
+/** Himno triunfal 8-bit para la cinemática final "Guardianes de AWS". */
+export const VICTORY_FINALE_TRACK: DualVoiceTrack = {
+  id: 'victory-finale',
+  name: 'Guardianes de AWS (Final)',
+  bpm: 118,
+  leadWave: 'square',
+  bassWave: 'triangle',
+  leadGain: 0.028,
+  bassGain: 0.032,
+  leadNotes: [
+    N.F4, N.A4, N.C5, N.F5, null, N.E5, N.D5, N.C5,
+    N.Bb4, N.D5, N.F5, N.E5, N.C5, null, N.G4, N.A4,
+    N.Bb4, N.C5, N.D5, N.G5, N.F5, N.E5, N.D5, N.C5,
+    N.A4, N.C5, N.F5, N.G5, N.A5, null, N.F5, null,
+  ],
+  bassNotes: [
+    N.F2, null, N.C3, null, N.A2, null, N.C3, null,
+    N.Bb2, null, N.F3, null, N.C3, null, N.G3, null,
+    N.G2, null, N.D3, null, N.C3, null, N.G3, null,
+    N.F2, null, N.C3, null, N.F2, N.C3, N.F3, null,
+  ],
+}
+
 export const SECTOR_SOUNDTRACKS: Record<string, DualVoiceTrack> = {
   // Sector 01 — Playful C Major orbital alarm chiptune
   'level-01': {
