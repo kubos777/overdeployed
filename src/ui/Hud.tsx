@@ -14,6 +14,8 @@ interface HudProps {
   failedDeploys: number
   hintsCount: number
   isFullscreen: boolean
+  touchMode?: boolean
+  showTouchControls?: boolean
   aiMeta?: AiGenerationMeta | null
   soundtrack?: LevelSoundtrack | null
   trackName?: string
@@ -22,6 +24,7 @@ interface HudProps {
     members: CoopMember[]
   } | null
   onToggleFullscreen: () => void
+  onToggleTouchControls?: () => void
   onOpenGrimorio: () => void
   onExitToMap: () => void
 }
@@ -33,11 +36,14 @@ export function Hud({
   failedDeploys,
   hintsCount,
   isFullscreen,
+  touchMode = false,
+  showTouchControls = false,
   aiMeta = null,
   soundtrack = null,
   trackName,
   coop = null,
   onToggleFullscreen,
+  onToggleTouchControls,
   onOpenGrimorio,
   onExitToMap,
 }: HudProps): React.ReactElement {
@@ -154,6 +160,8 @@ export function Hud({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onOpenGrimorio, onToggleFullscreen])
 
+  const fullscreenSupported =
+    typeof document !== 'undefined' && Boolean(document.fullscreenEnabled)
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
   const ss = String(remaining % 60).padStart(2, '0')
   const attemptsLeft = Math.max(0, MAX_DEPLOY_ATTEMPTS - failedDeploys)
@@ -163,29 +171,8 @@ export function Hud({
   return (
     <>
       {/* Bisel superior de cabina arcade */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 8,
-          left: 12,
-          right: 12,
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-          padding: '6px 14px',
-          background: 'rgba(27, 22, 45, 0.94)',
-          border: '3px solid var(--border-plum)',
-          borderRadius: 8,
-          boxShadow: '0 4px 0 #090612',
-          color: 'var(--ink-cream)',
-          fontSize: 12,
-          pointerEvents: 'none',
-          zIndex: 10,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="hud-topbar">
+        <div className="hud-sector-group">
           <span
             className="arcade-font"
             style={{
@@ -194,11 +181,14 @@ export function Hud({
               background: 'var(--gold)',
               padding: '4px 7px',
               borderRadius: 4,
+              flexShrink: 0,
             }}
           >
             {levelOrder === 99 ? 'IA' : `S${String(levelOrder).padStart(2, '0')}`}
           </span>
-          <span style={{ fontWeight: 700, color: 'var(--ink-cream)' }}>{levelTitle}</span>
+          <span className="hud-level-title" style={{ fontWeight: 700, color: 'var(--ink-cream)' }}>
+            {levelTitle}
+          </span>
         </div>
 
         {/* Reloj digital en caja */}
@@ -374,20 +364,22 @@ export function Hud({
           </span>
         )}
 
-        <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto' }}>
+        <div className="hud-actions" style={{ display: 'flex', gap: 6, pointerEvents: 'auto', alignItems: 'center' }}>
           <button
             type="button"
             className="retro-btn"
+            aria-label="Abrir bitácora de pistas"
             style={{ padding: '4px 9px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={onOpenGrimorio}
           >
             <PixelIcon name="hint" size={14} />
-            <span className="retro-kbd">G</span>
+            <span className="retro-kbd hud-kbd">G</span>
             <span>Pistas ({hintsCount})</span>
           </button>
           <button
             type="button"
             className="retro-btn"
+            aria-label={musicOn ? 'Silenciar música' : 'Activar música'}
             title={
               soundtrack
                 ? `Música [M]: ${soundtrack.name} (${soundtrack.bpm} BPM)`
@@ -406,9 +398,10 @@ export function Hud({
             onClick={() => setMusicOn(gameAudio.toggleMusic())}
           >
             <PixelIcon name={musicOn ? 'music' : 'mute'} size={14} />
-            <span className="retro-kbd">M</span>
+            <span className="retro-kbd hud-kbd">M</span>
             {trackName && (
               <span
+                className="hud-track-name"
                 style={{
                   maxWidth: 112,
                   overflow: 'hidden',
@@ -422,25 +415,50 @@ export function Hud({
               </span>
             )}
           </button>
+          {onToggleTouchControls && (
+            <button
+              type="button"
+              className="retro-btn"
+              aria-label={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
+              title="Mostrar u ocultar controles táctiles"
+              style={{
+                padding: '4px 9px',
+                fontSize: 11,
+                borderColor: showTouchControls ? 'var(--mint)' : 'var(--border-plum)',
+                color: showTouchControls ? 'var(--mint)' : 'var(--ink-cream)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+              onClick={onToggleTouchControls}
+            >
+              <span aria-hidden="true">🎮</span>
+              {!touchMode && <span className="hud-track-name">Táctil</span>}
+            </button>
+          )}
+          {fullscreenSupported && (
+            <button
+              type="button"
+              className="retro-btn"
+              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              style={{
+                padding: '4px 9px',
+                fontSize: 11,
+                borderColor: isFullscreen ? 'var(--gold)' : 'var(--border-plum)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+              onClick={onToggleFullscreen}
+            >
+              <PixelIcon name={isFullscreen ? 'exit-fs' : 'fullscreen'} size={14} />
+              <span className="retro-kbd hud-kbd">F</span>
+            </button>
+          )}
           <button
             type="button"
             className="retro-btn"
-            style={{
-              padding: '4px 9px',
-              fontSize: 11,
-              borderColor: isFullscreen ? 'var(--gold)' : 'var(--border-plum)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-            }}
-            onClick={onToggleFullscreen}
-          >
-            <PixelIcon name={isFullscreen ? 'exit-fs' : 'fullscreen'} size={14} />
-            <span className="retro-kbd">F</span>
-          </button>
-          <button
-            type="button"
-            className="retro-btn"
+            aria-label="Volver al mapa de niveles"
             style={{
               padding: '4px 9px',
               fontSize: 11,
@@ -458,72 +476,32 @@ export function Hud({
 
       {alertBanner && (
         <div
-          className="arcade-font timer-critical"
+          className="arcade-font timer-critical hud-alert-banner"
           style={{
-            position: 'absolute',
-            top: 60,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(18, 10, 32, 0.96)',
-            border: `3px solid ${alertBanner.color}`,
+            borderColor: alertBanner.color,
             color: alertBanner.color,
-            padding: '10px 18px',
-            borderRadius: 8,
-            fontSize: 11,
-            boxShadow: '0 6px 0 #090612',
-            pointerEvents: 'none',
-            zIndex: 25,
-            whiteSpace: 'nowrap',
           }}
         >
           {alertBanner.title}
         </div>
       )}
 
-      {/* Cinta teletipo inferior */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 8,
-          left: coop ? 16 : '50%',
-          transform: coop ? 'none' : 'translateX(-50%)',
-          maxWidth: coop ? 'calc(100% - 420px)' : '94%',
-          padding: '6px 16px',
-          background: 'rgba(18, 14, 30, 0.94)',
-          border: '3px solid var(--border-plum)',
-          borderRadius: 8,
-          boxShadow: '0 4px 0 #090612',
-          color: 'var(--ink-cream)',
-          fontSize: 12,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          pointerEvents: 'none',
-          zIndex: 10,
-        }}
-      >
-        {prompt}
-      </div>
-
-      {coop && (
+      {/* Cinta teletipo inferior (solo escritorio; en táctil se muestra en TouchControls) */}
+      {!showTouchControls && (
         <div
+          className="hud-bottom-prompt"
           style={{
-            position: 'absolute',
-            bottom: 8,
-            right: 16,
-            background: 'rgba(18, 14, 30, 0.94)',
-            border: '2px solid var(--mint)',
-            borderRadius: 8,
-            padding: '6px 10px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 10.5,
-            color: 'var(--ink-cream)',
-            pointerEvents: 'none',
-            zIndex: 10,
+            left: coop ? 16 : '50%',
+            transform: coop ? 'none' : 'translateX(-50%)',
+            maxWidth: coop ? 'calc(100% - 420px)' : '94%',
           }}
         >
+          {prompt}
+        </div>
+      )}
+
+      {coop && !showTouchControls && (
+        <div className="hud-coop-strip">
           <span style={{ color: 'var(--mint)', fontWeight: 700 }}>EQUIPO:</span>
           {coop.members.map((m) => (
             <span key={m.userId} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

@@ -115,7 +115,7 @@ export function VictoryFinaleModal({
           background: 'var(--bg-deck)',
           borderColor: 'var(--gold)',
           padding: 0,
-          overflow: 'hidden',
+          overflowY: 'auto',
           boxShadow: '0 10px 0 var(--border-dark), 0 0 48px rgba(255, 209, 102, 0.28)',
         }}
       >

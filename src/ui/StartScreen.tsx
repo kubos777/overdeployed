@@ -573,17 +573,29 @@ export function StartScreen({
   const avatarSkin = MASCOT_IDS.includes(profile.skin as (typeof MASCOT_IDS)[number]) ? profile.skin : 'cody'
 
   return (
-    <div style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden', display: 'grid', placeItems: 'center', padding: 16 }}>
+    <div
+      style={{
+        position: 'relative',
+        minHeight: '100dvh',
+        overflowX: 'hidden',
+        overflowY: 'auto',
+        display: 'grid',
+        placeItems: 'center',
+        padding:
+          'max(66px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px))',
+      }}
+    >
       <canvas ref={canvasRef} style={{ position: 'fixed', inset: 0, zIndex: 0 }} />
 
       {/* Botón superior derecho de audio espacial */}
       <button
         type="button"
         className="retro-btn"
+        aria-label={audioOn ? 'Desactivar audio espacial' : 'Activar audio espacial'}
         style={{
           position: 'fixed',
-          top: 16,
-          right: 18,
+          top: 'max(12px, env(safe-area-inset-top, 0px))',
+          right: 'max(14px, env(safe-area-inset-right, 0px))',
           zIndex: 10,
           display: 'inline-flex',
           alignItems: 'center',
@@ -747,7 +759,7 @@ export function StartScreen({
           </div>
 
           <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--ink-muted)' }}>
-            Mueve el mouse por el espacio · <strong>W / S</strong> o Flechas + <strong>[Enter]</strong>
+            Toca cualquier misión para despegar · <strong>W / S</strong> o Flechas + <strong>[Enter]</strong>
           </div>
         </div>
       </div>

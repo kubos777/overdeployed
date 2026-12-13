@@ -95,7 +95,7 @@ export function LevelMap({
   return (
     <div className="retro-shell crt-scanlines">
       <div className="hazard-bar" />
-      <div style={{ padding: '24px 28px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <div className="level-map-body">
         <div>
           {/* Cabecera de cabina orbital */}
           <div
@@ -416,6 +416,7 @@ export function LevelMap({
             <select
               className="retro-select"
               aria-label="Tema del reto IA"
+              style={{ maxWidth: '100%' }}
               value={aiTopic}
               onChange={(e) => setAiTopic(e.target.value)}
             >

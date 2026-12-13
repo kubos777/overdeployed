@@ -1,6 +1,7 @@
 import type { CoopEvent, CoopMember, CoopSharedHint } from '../../shared/coop-protocol'
 import type { DamageSource } from '../../shared/hazard-rules'
 import type { LevelPublic } from '../../shared/level-spec'
+import type { InteractionStatePayload } from './touch-input'
 
 export interface CoopRegistryContext {
   roomCode: string
@@ -38,6 +39,10 @@ export type GameEventMap = {
   DEPLOY_ERROR: { message: string }
   SET_INPUT_PAUSED: { paused: boolean }
   PLAYER_REVIVE: { resetHp: boolean }
+  TOUCH_MOVE: { vx: number; vy: number }
+  TOUCH_ACTION: { active: boolean }
+  TOUCH_DROP: { triggered: true }
+  TOUCH_PING: { index: 0 | 1 | 2 | 3 }
   COOP_REMOTE_EVENT: { senderId: string; event: CoopEvent }
   COOP_MEMBERS_UPDATED: { members: CoopMember[]; localUserId: string }
   // Phaser → React
@@ -64,6 +69,7 @@ export type GameEventMap = {
   SLOTS_UPDATED: { filled: number; total: number }
   HINT_COLLECTED: { hintId: string; serviceId: string; text: string }
   ACTION_PROMPT: { text: string }
+  INTERACTION_STATE: InteractionStatePayload
   COOP_LOCAL_EVENT: { event: CoopEvent }
 }
 

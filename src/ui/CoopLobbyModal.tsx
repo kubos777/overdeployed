@@ -88,7 +88,7 @@ export function CoopLobbyModal({
         padding: 16,
       }}
     >
-      <div className="retro-modal" style={{ width: 'min(680px, 95vw)', padding: 0, overflow: 'hidden' }}>
+      <div className="retro-modal" style={{ width: 'min(680px, 95vw)', padding: 0, overflowY: 'auto' }}>
         <div className="hazard-bar" />
         <div style={{ padding: '20px 24px 24px', display: 'grid', gap: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>

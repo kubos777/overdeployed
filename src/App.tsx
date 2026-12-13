@@ -27,10 +27,21 @@ import { Leaderboard } from './ui/Leaderboard'
 import { LevelMap } from './ui/LevelMap'
 import { MissionBriefingModal } from './ui/MissionBriefingModal'
 import { StartScreen } from './ui/StartScreen'
+import { TouchControls } from './ui/TouchControls'
 import { VictoryFinaleModal } from './ui/VictoryFinaleModal'
 import type { LevelProgressData, PlayerProfileData } from './ui/types'
 
 type AppView = 'loading' | 'start-screen' | 'character-editor' | 'level-map' | 'playing'
+
+function detectTouchViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(hover: none)').matches ||
+    navigator.maxTouchPoints > 0 ||
+    window.innerWidth <= 960
+  )
+}
 
 interface GameShellProps {
   userId: string
@@ -74,7 +85,10 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   })
   const [savingProfile, setSavingProfile] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isTouchViewport, setIsTouchViewport] = useState<boolean>(detectTouchViewport)
+  const [touchControlsOverride, setTouchControlsOverride] = useState<boolean | null>(null)
   const [sessionHints, setSessionHints] = useState<UnlockedHintRecord[]>([])
+  const showTouchControls = touchControlsOverride ?? isTouchViewport
 
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -130,6 +144,23 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
 
+  useEffect(() => {
+    const syncViewport = () => setIsTouchViewport(detectTouchViewport())
+    const onTouchDetect = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        setIsTouchViewport(true)
+      }
+    }
+    window.addEventListener('resize', syncViewport)
+    window.addEventListener('orientationchange', syncViewport)
+    window.addEventListener('pointerdown', onTouchDetect, { passive: true, once: true })
+    return () => {
+      window.removeEventListener('resize', syncViewport)
+      window.removeEventListener('orientationchange', syncViewport)
+      window.removeEventListener('pointerdown', onTouchDetect)
+    }
+  }, [])
+
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined)
@@ -182,28 +213,51 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     game.registry.set('coopContext', coopContext)
     gameRef.current = game
 
+    let rafRefresh = 0
+    const refreshPhaserScale = () => {
+      window.cancelAnimationFrame(rafRefresh)
+      rafRefresh = window.requestAnimationFrame(() => {
+        if (gameRef.current === game) {
+          game.scale.refresh()
+        }
+      })
+    }
+
+    const hostEl = containerRef.current
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(refreshPhaserScale) : null
+    if (ro && hostEl) {
+      ro.observe(hostEl)
+    }
+    window.addEventListener('resize', refreshPhaserScale)
+    window.addEventListener('orientationchange', refreshPhaserScale)
+
     return () => {
+      window.cancelAnimationFrame(rafRefresh)
+      ro?.disconnect()
+      window.removeEventListener('resize', refreshPhaserScale)
+      window.removeEventListener('orientationchange', refreshPhaserScale)
       game.destroy(true)
       gameRef.current = null
     }
   }, [view, activeLevel?.id, runNonce])
 
+  const isStagePaused =
+    showBriefing ||
+    showFinale ||
+    showHints ||
+    showCoopModal ||
+    deployPending ||
+    deployResult !== null ||
+    timedOut ||
+    caughtBy !== null ||
+    defeatedBy !== null
+
   // Pausar input y reloj de Phaser mientras haya Briefing o modal abierto
   useEffect(() => {
     if (view !== 'playing') return
-    const paused =
-      showBriefing ||
-      showFinale ||
-      showHints ||
-      showCoopModal ||
-      deployPending ||
-      deployResult !== null ||
-      timedOut ||
-      caughtBy !== null ||
-      defeatedBy !== null
-    gameRef.current?.registry.set('startPaused', paused)
-    gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showBriefing, showFinale, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy, defeatedBy])
+    gameRef.current?.registry.set('startPaused', isStagePaused)
+    gameEvents.emit('SET_INPUT_PAUSED', { paused: isStagePaused })
+  }, [view, isStagePaused])
 
   const startLevel = useCallback(
     (level: LevelPublic, options?: { skipBriefing?: boolean }) => {
@@ -744,8 +798,10 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       )}
 
       {view === 'playing' && activeLevel && profile && (
-        <div ref={stageRef} className="game-fullscreen-stage">
-          <div ref={containerRef} className="game-canvas-host" />
+        <div
+          ref={stageRef}
+          className={`game-fullscreen-stage ${showTouchControls ? 'has-touch-controls' : ''}`}
+        >
           <Hud
             levelTitle={activeLevel.title}
             levelOrder={activeLevel.order}
@@ -753,11 +809,16 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             failedDeploys={failedDeploys}
             hintsCount={profile.hintsUnlocked.length}
             isFullscreen={isFullscreen}
+            touchMode={isTouchViewport}
+            showTouchControls={showTouchControls}
             aiMeta={activeLevel.aiMeta ?? null}
             soundtrack={activeLevel.soundtrack ?? null}
             trackName={activeLevel.soundtrack?.name ?? getSectorSoundtrack(activeLevel.id).name}
             coop={coopRoom ? { roomCode: coopRoom.code, members: coopRoom.members } : null}
             onToggleFullscreen={toggleFullscreen}
+            onToggleTouchControls={() =>
+              setTouchControlsOverride((prev) => !(prev ?? isTouchViewport))
+            }
             onOpenGrimorio={() => setShowHints((v) => !v)}
             onExitToMap={() => {
               if (document.fullscreenElement) {
@@ -773,6 +834,12 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               setView('level-map')
             }}
           />
+
+          <div ref={containerRef} className="game-canvas-host" />
+
+          {showTouchControls && (
+            <TouchControls disabled={isStagePaused} coopActive={Boolean(coopRoom)} />
+          )}
 
           {deployError && (
             <div

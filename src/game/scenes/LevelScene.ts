@@ -50,6 +50,7 @@ import {
   type WarehouseCardLayoutItem,
 } from '../layout-engine'
 import { getSectorSoundtrack, toDualVoiceFromAiTrack } from '../soundtracks'
+import type { InteractionMode } from '../touch-input'
 
 interface SlotState {
   slotId: string
@@ -240,7 +241,13 @@ export class LevelScene extends Phaser.Scene {
   private walkFrame = 0
   private activeNearSlot: SlotState | null = null
   private lastPrompt = ''
+  private lastInteractionKey = ''
   private eWasDown = false
+  private touchVx = 0
+  private touchVy = 0
+  private touchActionDown = false
+  private touchDropQueued = false
+  private touchPingQueued: 0 | 1 | 2 | 3 | null = null
 
   private keys!: {
     W: Phaser.Input.Keyboard.Key
@@ -331,6 +338,12 @@ export class LevelScene extends Phaser.Scene {
   private onSetInputPaused = ({ paused }: { paused: boolean }): void => {
     if (!this.isAlive()) return
     this.inputPaused = paused
+    if (paused) {
+      this.touchVx = 0
+      this.touchVy = 0
+      this.touchActionDown = false
+      this.touchDropQueued = false
+    }
     if (this.input.keyboard) {
       this.input.keyboard.resetKeys()
       this.input.keyboard.enabled = !paused
@@ -338,6 +351,35 @@ export class LevelScene extends Phaser.Scene {
     if (!paused && !this.isDeploying && !this.timeExpiredEmitted && !this.playerCaughtEmitted && !this.defeatedEmitted) {
       gameAudio.startLevelMusicIfAllowed()
     }
+  }
+
+  private onTouchMove = ({ vx, vy }: { vx: number; vy: number }): void => {
+    if (!this.isAlive()) return
+    const safeVx = Number.isFinite(vx) ? vx : 0
+    const safeVy = Number.isFinite(vy) ? vy : 0
+    const len = Math.hypot(safeVx, safeVy)
+    if (len > 1) {
+      this.touchVx = safeVx / len
+      this.touchVy = safeVy / len
+    } else {
+      this.touchVx = safeVx
+      this.touchVy = safeVy
+    }
+  }
+
+  private onTouchAction = ({ active }: { active: boolean }): void => {
+    if (!this.isAlive()) return
+    this.touchActionDown = Boolean(active)
+  }
+
+  private onTouchDrop = (): void => {
+    if (!this.isAlive() || this.inputPaused) return
+    this.touchDropQueued = true
+  }
+
+  private onTouchPing = ({ index }: { index: 0 | 1 | 2 | 3 }): void => {
+    if (!this.isAlive() || this.inputPaused) return
+    this.touchPingQueued = index
   }
 
   private onPlayerRevive = ({ resetHp }: { resetHp: boolean }): void => {
@@ -353,6 +395,11 @@ export class LevelScene extends Phaser.Scene {
     this.asteroidHitCooldownMs = 1_400
     this.laserBlockedCooldownMs = 1_200
     this.eWasDown = false
+    this.touchVx = 0
+    this.touchVy = 0
+    this.touchActionDown = false
+    this.touchDropQueued = false
+    this.touchPingQueued = null
     this.placeProgress = 0
     this.deployProgress = 0
     this.inputPaused = false
@@ -386,6 +433,10 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.off('DEPLOY_ERROR', this.onDeployError)
     gameEvents.off('SET_INPUT_PAUSED', this.onSetInputPaused)
     gameEvents.off('PLAYER_REVIVE', this.onPlayerRevive)
+    gameEvents.off('TOUCH_MOVE', this.onTouchMove)
+    gameEvents.off('TOUCH_ACTION', this.onTouchAction)
+    gameEvents.off('TOUCH_DROP', this.onTouchDrop)
+    gameEvents.off('TOUCH_PING', this.onTouchPing)
     gameEvents.off('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.off('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.remotePlayers.clear()
@@ -482,7 +533,13 @@ export class LevelScene extends Phaser.Scene {
     this.walkFrame = 0
     this.activeNearSlot = null
     this.lastPrompt = ''
+    this.lastInteractionKey = ''
     this.eWasDown = false
+    this.touchVx = 0
+    this.touchVy = 0
+    this.touchActionDown = false
+    this.touchDropQueued = false
+    this.touchPingQueued = null
     this.localPingTimerMs = 0
     this.localVx = 0
     this.localVy = 0
@@ -594,6 +651,10 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.on('DEPLOY_ERROR', this.onDeployError)
     gameEvents.on('SET_INPUT_PAUSED', this.onSetInputPaused)
     gameEvents.on('PLAYER_REVIVE', this.onPlayerRevive)
+    gameEvents.on('TOUCH_MOVE', this.onTouchMove)
+    gameEvents.on('TOUCH_ACTION', this.onTouchAction)
+    gameEvents.on('TOUCH_DROP', this.onTouchDrop)
+    gameEvents.on('TOUCH_PING', this.onTouchPing)
     gameEvents.on('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.on('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown)
@@ -1563,10 +1624,15 @@ export class LevelScene extends Phaser.Scene {
     if (k.UP.isDown || k.W.isDown) vy = -1
     else if (k.DOWN.isDown || k.S.isDown) vy = 1
 
-    if (vx !== 0 && vy !== 0) {
-      const inv = 1 / Math.sqrt(2)
-      vx *= inv
-      vy *= inv
+    if (vx === 0 && vy === 0 && (this.touchVx !== 0 || this.touchVy !== 0)) {
+      vx = this.touchVx
+      vy = this.touchVy
+    }
+
+    const vecLen = Math.hypot(vx, vy)
+    if (vecLen > 1) {
+      vx /= vecLen
+      vy /= vecLen
     }
 
     if (vx !== 0 || vy !== 0) {
@@ -1739,13 +1805,15 @@ export class LevelScene extends Phaser.Scene {
 
   private handleInteraction(delta: number): void {
     const k = this.keys
-    const eIsDown = k.E.isDown
+    const eIsDown = k.E.isDown || this.touchActionDown
     const eJustPressed = eIsDown && !this.eWasDown
+    const qJustPressed = Phaser.Input.Keyboard.JustDown(k.Q) || this.touchDropQueued
+    this.touchDropQueued = false
 
     const px = this.playerContainer.x
     const py = this.playerContainer.y
 
-    if (Phaser.Input.Keyboard.JustDown(k.Q) && this.heldCard) {
+    if (qJustPressed && this.heldCard) {
       const dropped = this.heldCard
       this.dropCard(dropped, px, py)
       this.heldCard = null
@@ -1901,6 +1969,44 @@ export class LevelScene extends Phaser.Scene {
     }
 
     this.emitPrompt(bar)
+    this.emitInteractionState(nearCard, nearSlot, nearDeploy)
+  }
+
+  private emitInteractionState(nearCard: CardState | null, nearSlot: SlotState | null, nearDeploy: boolean): void {
+    let mode: InteractionMode = 'idle'
+    let targetLabel: string | null = null
+    let holdProgress = 0
+
+    if (this.isDeploying) {
+      mode = 'deploying'
+      holdProgress = 1
+    } else if (nearDeploy) {
+      mode = 'deploy'
+      holdProgress = Math.max(0, Math.min(1, this.deployProgress / DEPLOY_HOLD_TIME))
+    } else if (this.heldCard && nearSlot) {
+      mode = 'place'
+      targetLabel = this.heldCard.serviceName
+      holdProgress = Math.max(0, Math.min(1, this.placeProgress / PLACE_HOLD_TIME))
+    } else if (!this.heldCard && nearCard) {
+      mode = 'pickup'
+      targetLabel = nearCard.serviceName
+    } else if (!this.heldCard && nearSlot && nearSlot.cardId) {
+      mode = 'unplace'
+    }
+
+    const canDrop = Boolean(this.heldCard)
+    const heldServiceName = this.heldCard?.serviceName ?? null
+    const quantizedHold = Math.round(holdProgress * 20)
+    const key = `${mode}|${canDrop}|${heldServiceName ?? ''}|${targetLabel ?? ''}|${quantizedHold}`
+    if (key === this.lastInteractionKey) return
+    this.lastInteractionKey = key
+    gameEvents.emit('INTERACTION_STATE', {
+      mode,
+      canDrop,
+      heldServiceName,
+      targetLabel,
+      holdProgress,
+    })
   }
 
   private emitPrompt(text: string): void {
@@ -2093,10 +2199,16 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private handleCoopPings(): void {
-    if (!this.coopContext) return
+    if (!this.coopContext) {
+      this.touchPingQueued = null
+      return
+    }
     const k = this.keys
     let pingText: string | null = null
-    if (Phaser.Input.Keyboard.JustDown(k.ONE)) pingText = COOP_PINGS[0]
+    if (this.touchPingQueued !== null) {
+      pingText = COOP_PINGS[this.touchPingQueued] ?? null
+      this.touchPingQueued = null
+    } else if (Phaser.Input.Keyboard.JustDown(k.ONE)) pingText = COOP_PINGS[0]
     else if (Phaser.Input.Keyboard.JustDown(k.TWO)) pingText = COOP_PINGS[1]
     else if (Phaser.Input.Keyboard.JustDown(k.THREE)) pingText = COOP_PINGS[2]
     else if (Phaser.Input.Keyboard.JustDown(k.FOUR)) pingText = COOP_PINGS[3]

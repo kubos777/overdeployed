@@ -75,7 +75,7 @@ export function CharacterEditor({
   return (
     <div className="retro-shell crt-scanlines">
       <div className="hazard-bar" />
-      <div style={{ padding: 28, maxWidth: 680, margin: '0 auto' }}>
+      <div style={{ padding: 'clamp(14px, 4vw, 28px)', maxWidth: 680, width: '100%', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
           <div className="arcade-font" style={{ fontSize: 15, color: 'var(--gold)', marginBottom: 8 }}>
             SELECT YOUR ARCHITECT
@@ -183,7 +183,7 @@ export function CharacterEditor({
 
           <div>
             <div style={{ fontSize: 12, color: 'var(--gold)', marginBottom: 8 }}>COLOR DEL ANILLO</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8 }}>
               {PLAYER_COLORS.map((c) => (
                 <button
                   key={c.hex}

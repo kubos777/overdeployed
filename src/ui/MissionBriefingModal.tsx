@@ -154,7 +154,7 @@ export function MissionBriefingModal({
           background: 'var(--bg-deck)',
           borderColor: 'var(--gold)',
           padding: 0,
-          overflow: 'hidden',
+          overflowY: 'auto',
           boxShadow: '0 10px 0 var(--border-dark), 0 0 40px rgba(255, 209, 102, 0.2)',
         }}
       >
@@ -271,14 +271,7 @@ export function MissionBriefingModal({
           />
 
           {/* Bottom Pokémon GBC double-bordered split: Dialogue Box (left) + Menu (right) */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1fr) 196px',
-              gap: 10,
-              alignItems: 'stretch',
-            }}
-          >
+          <div className="briefing-dialogue-grid">
             {/* Left dialogue box */}
             <div
               onClick={advanceOrStart}
@@ -304,13 +297,13 @@ export function MissionBriefingModal({
                     MANUAL DE CAMPO
                   </div>
                   <div>
-                    <strong>WASD / Flechas</strong> moverse · <strong>[E]</strong> recoger/retirar tarjeta ·{' '}
-                    <strong>mantén [E]</strong> 0.6s en nodo para colocar · <strong>[Q]</strong> soltar.
+                    <strong>Teclado:</strong> WASD/Flechas moverse · <strong>[E]</strong> recoger/colocar (0.6s) ·{' '}
+                    <strong>[Q]</strong> soltar · <strong>DEPLOY</strong> mantener [E] 1s.
                   </div>
                   <div style={{ marginTop: 4 }}>
-                    Toca un <strong>orbe dorado con tarjeta en mano</strong> para su pista sonora ·{' '}
-                    <strong>[G]</strong> Bitácora · <strong>[F]</strong> Pantalla completa ·{' '}
-                    <strong>mantén [E]</strong> 1s en <strong>DEPLOY</strong>.
+                    <strong>Móvil / Táctil:</strong> Joystick izquierdo para moverte · botón derecho{' '}
+                    <strong>AGARRAR / COLOCAR / DEPLOY</strong> (mantén pulsado en nodos o plataforma) ·{' '}
+                    <strong>SOLTAR</strong> suelta tarjeta. Toca orbes dorados con tarjeta en mano.
                   </div>
                 </div>
               ) : (
@@ -345,7 +338,7 @@ export function MissionBriefingModal({
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
                     <span style={{ fontSize: 10, color: 'var(--ink-muted)' }}>
-                      Clic o [Enter] para continuar
+                      Toca o [Enter] para continuar
                     </span>
                     {isFinishedTyping && (
                       <span
