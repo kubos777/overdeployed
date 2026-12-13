@@ -37,6 +37,7 @@ export type GameEventMap = {
   DEPLOY_RESULT: DeployResultPayload
   DEPLOY_ERROR: { message: string }
   SET_INPUT_PAUSED: { paused: boolean }
+  PLAYER_REVIVE: { resetHp: boolean }
   COOP_REMOTE_EVENT: { senderId: string; event: CoopEvent }
   COOP_MEMBERS_UPDATED: { members: CoopMember[]; localUserId: string }
   // Phaser → React

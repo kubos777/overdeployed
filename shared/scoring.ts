@@ -44,3 +44,30 @@ export function scoreFor(input: ScoreInput): number {
 export function unlocksNext(stars: Stars): boolean {
   return stars >= 1;
 }
+
+export interface DeployModalActionState {
+  attemptsLeft: number;
+  passed: boolean;
+  outOfAttempts: boolean;
+  canRevive: boolean;
+  canRetryDeploy: boolean;
+  mustRestart: boolean;
+}
+
+export function resolveDeployModalActions(input: {
+  stars: number | null;
+  failedDeploys: number;
+  timedOut: boolean;
+  isCaught: boolean;
+  isDefeated: boolean;
+}): DeployModalActionState {
+  const attemptsLeft = Math.max(0, MAX_DEPLOY_ATTEMPTS - input.failedDeploys);
+  const passed = Boolean(
+    input.stars !== null && input.stars >= 1 && !input.timedOut && !input.isCaught && !input.isDefeated,
+  );
+  const outOfAttempts = !passed && attemptsLeft <= 0;
+  const canRevive = input.isDefeated && !input.timedOut && !input.isCaught && attemptsLeft > 0;
+  const canRetryDeploy = !passed && !input.timedOut && !input.isCaught && !input.isDefeated && attemptsLeft > 0;
+  const mustRestart = input.timedOut || input.isCaught || outOfAttempts || (input.isDefeated && !canRevive);
+  return { attemptsLeft, passed, outOfAttempts, canRevive, canRetryDeploy, mustRestart };
+}

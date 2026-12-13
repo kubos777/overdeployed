@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import type { DamageSource } from '../../shared/hazard-rules'
-import { MAX_DEPLOY_ATTEMPTS } from '../../shared/scoring'
+import { MAX_DEPLOY_ATTEMPTS, resolveDeployModalActions } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import type { DeployResultPayload } from '../game/events'
 import { PixelIcon } from './PixelIcons'
@@ -17,6 +17,7 @@ interface DeployResultModalProps {
   hasNextLevel: boolean
   isFinalLevel?: boolean
   onRetry: () => void
+  onRevive?: () => void
   onRestartLevel: () => void
   onNextLevel: () => void
   onOpenFinale?: () => void
@@ -34,6 +35,7 @@ export function DeployResultModal({
   hasNextLevel,
   isFinalLevel = false,
   onRetry,
+  onRevive,
   onRestartLevel,
   onNextLevel,
   onOpenFinale,
@@ -65,10 +67,13 @@ export function DeployResultModal({
     else gameAudio.playExplosion()
   }, [isCaught, isDefeated, pending, result, timedOut])
 
-  const attemptsLeft = Math.max(0, MAX_DEPLOY_ATTEMPTS - failedDeploys)
-  const passed = Boolean(result && result.stars >= 1 && !timedOut && !isCaught && !isDefeated)
-  const outOfAttempts = !passed && attemptsLeft <= 0
-  const mustRestart = timedOut || isCaught || isDefeated || outOfAttempts
+  const { attemptsLeft, passed, outOfAttempts, canRevive, canRetryDeploy, mustRestart } = resolveDeployModalActions({
+    stars: result ? result.stars : null,
+    failedDeploys,
+    timedOut,
+    isCaught,
+    isDefeated,
+  })
 
   return (
     <div className="retro-modal-backdrop">
@@ -205,7 +210,9 @@ export function DeployResultModal({
                         : defeatedBy === 'snake'
                           ? 'Las serpientes espaciales agotaron tu barra de energía.'
                           : 'Una estrella fugaz agotó tu barra de energía.'}{' '}
-                  Tendrás que reiniciar el sector para intentarlo de nuevo.
+                  {canRevive
+                    ? `Perdiste 1 nave. Cohetes restantes: ${attemptsLeft}/${MAX_DEPLOY_ATTEMPTS}. Puedes continuar con 100 HP conservando tus nodos colocados.`
+                    : `Te quedaste sin cohetes (0/${MAX_DEPLOY_ATTEMPTS}). Reinicia el sector desde cero para intentarlo de nuevo.`}
                 </div>
               )}
 
@@ -214,7 +221,7 @@ export function DeployResultModal({
                   {caughtBy === 'anti-character'
                     ? 'Tu Anti-Piloto te alcanzó durante la cuenta regresiva acelerada.'
                     : 'Uno de los espíritus espectrales del Anti-Piloto te atrapó.'}{' '}
-                  Tendrás que reiniciar el nivel para intentarlo de nuevo.
+                  El Anti-Piloto anula la misión sin importar los cohetes restantes. Reinicia el nivel para intentarlo de nuevo.
                 </div>
               )}
 
@@ -237,13 +244,26 @@ export function DeployResultModal({
               <button type="button" className="retro-btn" onClick={onExitToMap}>
                 Volver al mapa
               </button>
-              {mustRestart ? (
+              {canRevive && onRevive ? (
+                <>
+                  <button type="button" className="retro-btn" onClick={onRestartLevel}>
+                    Reiniciar nivel ↻
+                  </button>
+                  <button type="button" className="retro-btn retro-btn-primary" onClick={onRevive}>
+                    Reintentar con otra nave
+                  </button>
+                </>
+              ) : mustRestart ? (
                 <button type="button" className="retro-btn retro-btn-primary" onClick={onRestartLevel}>
                   Reiniciar nivel ↻
                 </button>
+              ) : canRetryDeploy ? (
+                <button type="button" className="retro-btn retro-btn-primary" onClick={onRetry}>
+                  Corregir y reintentar
+                </button>
               ) : (
                 <button type="button" className="retro-btn" onClick={onRetry}>
-                  {passed ? 'Rejugar nivel' : 'Corregir y reintentar'}
+                  Rejugar nivel
                 </button>
               )}
               {passed && hasNextLevel && (

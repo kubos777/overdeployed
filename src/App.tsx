@@ -9,7 +9,7 @@ import {
 } from '../shared/coop-protocol'
 import { computeRoomClockFromStart, type DamageSource } from '../shared/hazard-rules'
 import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../shared/level-spec'
-import { timeLimitFor } from '../shared/scoring'
+import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../shared/scoring'
 import { getGameApi } from './data/api'
 import { getCoopService } from './data/coop'
 import { PUBLIC_LEVELS } from './data/generated-public-levels'
@@ -83,6 +83,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const activeLevelRef = useRef<LevelPublic | null>(null)
   const lastStartedAtRef = useRef<string | null>(null)
   const editorReturnViewRef = useRef<'start-screen' | 'level-map'>('start-screen')
+  const failedDeploysRef = useRef(0)
+
+  useEffect(() => {
+    failedDeploysRef.current = failedDeploys
+  }, [failedDeploys])
 
   useEffect(() => {
     coopRoomRef.current = coopRoom
@@ -205,6 +210,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       if (!profile) return
       gameAudio.stopTitleAmbience()
       setActiveLevel(level)
+      failedDeploysRef.current = 0
       setFailedDeploys(0)
       setDeployPending(false)
       setDeployResult(null)
@@ -290,9 +296,15 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           setDeployError(null)
           setDeployResult(null)
           setTimedOut(false)
+          setCaughtBy(null)
+          setDefeatedBy(null)
           setDeployPending(true)
         } else if (event.kind === 'DEPLOY_RESULT') {
           setDeployPending(false)
+          setTimedOut(false)
+          setCaughtBy(null)
+          setDefeatedBy(null)
+          failedDeploysRef.current = event.failedDeploys
           setFailedDeploys(event.failedDeploys)
           setDeployResult(event.result)
           try {
@@ -362,8 +374,11 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployPending(true)
       setDeployResult(null)
       setTimedOut(false)
+      setCaughtBy(null)
+      setDefeatedBy(null)
 
       const currentRoom = coopRoomRef.current
+      const currentFailed = failedDeploysRef.current
       const minCinemaDelay = new Promise((r) => window.setTimeout(r, 1450))
       let result: DeployResultPayload
       try {
@@ -372,7 +387,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             levelId,
             placements,
             elapsedSec,
-            failedDeploys,
+            failedDeploys: currentFailed,
             ...(currentRoom ? { roomCode: currentRoom.code } : {}),
           }),
           minCinemaDelay,
@@ -387,8 +402,9 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
         return
       }
 
-      const nextFailed = result.stars === 0 ? failedDeploys + 1 : failedDeploys
+      const nextFailed = result.stars === 0 ? Math.min(MAX_DEPLOY_ATTEMPTS, currentFailed + 1) : currentFailed
       if (result.stars === 0) {
+        failedDeploysRef.current = nextFailed
         setFailedDeploys(nextFailed)
       }
       setDeployPending(false)
@@ -434,6 +450,9 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployResult(null)
       setTimedOut(false)
       setCaughtBy(null)
+      const next = Math.min(MAX_DEPLOY_ATTEMPTS, failedDeploysRef.current + 1)
+      failedDeploysRef.current = next
+      setFailedDeploys(next)
       setDefeatedBy(source)
     }
 
@@ -496,7 +515,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       gameEvents.off('PLAYER_DEFEATED', onPlayerDefeated)
       gameEvents.off('HINT_COLLECTED', onHintCollected)
     }
-  }, [api, coopService, failedDeploys, activeLevel, profile])
+  }, [api, coopService, activeLevel, profile])
 
   const handleSaveProfile = async (input: { nickname: string; color: string; skin: string }) => {
     setSavingProfile(true)
@@ -801,7 +820,17 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
                   startLevel(activeLevel)
                 } else {
                   setDeployResult(null)
+                  setTimedOut(false)
+                  setCaughtBy(null)
+                  setDefeatedBy(null)
                 }
+              }}
+              onRevive={() => {
+                setDefeatedBy(null)
+                setCaughtBy(null)
+                setTimedOut(false)
+                setDeployResult(null)
+                gameEvents.emit('PLAYER_REVIVE', { resetHp: true })
               }}
               onRestartLevel={() => {
                 if (coopRoom && coopRoom.hostUserId === profile?.userId) {

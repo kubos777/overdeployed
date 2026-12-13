@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DEPLOY_ATTEMPTS, hasAttemptsLeft, scoreFor, starsFor, timeBonus, timeLimitFor, unlocksNext } from "./scoring";
+import {
+  MAX_DEPLOY_ATTEMPTS,
+  hasAttemptsLeft,
+  resolveDeployModalActions,
+  scoreFor,
+  starsFor,
+  timeBonus,
+  timeLimitFor,
+  unlocksNext,
+} from "./scoring";
 
 describe("starsFor", () => {
   it("aplica los umbrales", () => {
@@ -51,5 +60,189 @@ describe("límites de tiempo e intentos", () => {
     expect(hasAttemptsLeft(2)).toBe(true);
     expect(hasAttemptsLeft(3)).toBe(false);
     expect(hasAttemptsLeft(4)).toBe(false);
+  });
+});
+
+describe("resolveDeployModalActions", () => {
+  it("permite corregir y reintentar cuando falla Deploy pero quedan cohetes", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: 0,
+        failedDeploys: 1,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: true,
+      mustRestart: false,
+    });
+
+    expect(
+      resolveDeployModalActions({
+        stars: 0,
+        failedDeploys: 2,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 1,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: true,
+      mustRestart: false,
+    });
+  });
+
+  it("obliga a reiniciar cuando falla Deploy y no quedan cohetes (0/3)", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: 0,
+        failedDeploys: 3,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 0,
+      passed: false,
+      outOfAttempts: true,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: true,
+    });
+  });
+
+  it("permite reintentar con otra nave cuando llega a 0 HP si aún quedan cohetes", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: null,
+        failedDeploys: 1,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: true,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: true,
+      canRetryDeploy: false,
+      mustRestart: false,
+    });
+
+    expect(
+      resolveDeployModalActions({
+        stars: null,
+        failedDeploys: 2,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: true,
+      }),
+    ).toEqual({
+      attemptsLeft: 1,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: true,
+      canRetryDeploy: false,
+      mustRestart: false,
+    });
+  });
+
+  it("obliga a reiniciar tras derrota por 0 HP sin cohetes restantes", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: null,
+        failedDeploys: 3,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: true,
+      }),
+    ).toEqual({
+      attemptsLeft: 0,
+      passed: false,
+      outOfAttempts: true,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: true,
+    });
+  });
+
+  it("obliga a reiniciar si fue atrapado por Anti-Piloto o se agotó el tiempo aunque queden cohetes", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: null,
+        failedDeploys: 1,
+        timedOut: false,
+        isCaught: true,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: true,
+    });
+
+    expect(
+      resolveDeployModalActions({
+        stars: null,
+        failedDeploys: 1,
+        timedOut: true,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: false,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: true,
+    });
+  });
+
+  it("marca aprobado con 1 o 3 estrellas aunque haya intentos previos fallidos", () => {
+    expect(
+      resolveDeployModalActions({
+        stars: 1,
+        failedDeploys: 1,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: true,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: false,
+    });
+
+    expect(
+      resolveDeployModalActions({
+        stars: 3,
+        failedDeploys: 1,
+        timedOut: false,
+        isCaught: false,
+        isDefeated: false,
+      }),
+    ).toEqual({
+      attemptsLeft: 2,
+      passed: true,
+      outOfAttempts: false,
+      canRevive: false,
+      canRetryDeploy: false,
+      mustRestart: false,
+    });
   });
 });

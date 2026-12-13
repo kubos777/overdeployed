@@ -332,9 +332,46 @@ export class LevelScene extends Phaser.Scene {
     if (!this.isAlive()) return
     this.inputPaused = paused
     if (this.input.keyboard) {
+      this.input.keyboard.resetKeys()
       this.input.keyboard.enabled = !paused
     }
-    if (!paused && !this.isDeploying && !this.timeExpiredEmitted && !this.playerCaughtEmitted) {
+    if (!paused && !this.isDeploying && !this.timeExpiredEmitted && !this.playerCaughtEmitted && !this.defeatedEmitted) {
+      gameAudio.startLevelMusicIfAllowed()
+    }
+  }
+
+  private onPlayerRevive = ({ resetHp }: { resetHp: boolean }): void => {
+    if (!this.isAlive()) return
+    this.defeatedEmitted = false
+    if (resetHp) {
+      this.playerHp = PLAYER_MAX_HP
+    }
+    this.invulnTimerMs = 2_600
+    this.knockbackVx = 0
+    this.knockbackVy = 0
+    this.knockbackTimerMs = 0
+    this.asteroidHitCooldownMs = 1_400
+    this.laserBlockedCooldownMs = 1_200
+    this.eWasDown = false
+    this.placeProgress = 0
+    this.deployProgress = 0
+    this.inputPaused = false
+    if (this.input.keyboard) {
+      this.input.keyboard.resetKeys()
+      this.input.keyboard.enabled = true
+    }
+    this.playerContainer.setPosition(PLAYER_SPAWN.x, PLAYER_SPAWN.y)
+    this.playerSprite.setAlpha(1)
+    if (this.heldCard) {
+      this.updateHeldCardPosition()
+    }
+    this.syncPlayerHealthVisuals(PLAYER_MAX_HP, 'reset')
+    this.spawnSparkles(PLAYER_SPAWN.x, PLAYER_SPAWN.y, 0x38e59d)
+    this.showFloatingText(PLAYER_SPAWN.x, PLAYER_SPAWN.y, '🚀 NUEVA NAVE · 100 HP', '#38e59d')
+    this.emitPrompt('🚀 ¡Nueva nave lista! Energía al 100% y tus nodos colocados se conservan')
+    gameAudio.playPotionHeal()
+    gameAudio.setMusicSpeed(this.hurryUpTriggered ? HURRY_UP_SPEED_MULTIPLIER : 1)
+    if (!this.timeExpiredEmitted && !this.playerCaughtEmitted) {
       gameAudio.startLevelMusicIfAllowed()
     }
   }
@@ -348,6 +385,7 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.off('DEPLOY_RESULT', this.onDeployResult)
     gameEvents.off('DEPLOY_ERROR', this.onDeployError)
     gameEvents.off('SET_INPUT_PAUSED', this.onSetInputPaused)
+    gameEvents.off('PLAYER_REVIVE', this.onPlayerRevive)
     gameEvents.off('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.off('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.remotePlayers.clear()
@@ -555,6 +593,7 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.on('DEPLOY_RESULT', this.onDeployResult)
     gameEvents.on('DEPLOY_ERROR', this.onDeployError)
     gameEvents.on('SET_INPUT_PAUSED', this.onSetInputPaused)
+    gameEvents.on('PLAYER_REVIVE', this.onPlayerRevive)
     gameEvents.on('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.on('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown)
