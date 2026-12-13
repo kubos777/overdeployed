@@ -5,10 +5,12 @@ import servicesJson from '../../content/services.json'
 import { LevelSpecSchema, ServiceSchema, toPublicLevel, type LevelPublic } from '../../shared/level-spec'
 import { generateProceduralLevel } from '../../shared/procedural-level'
 import {
+  DIAGRAM,
   LEFT_BAY,
   PAD_POS,
   PLAYER_SPAWN,
   RIGHT_BAY,
+  STORY_BANNER_RECT,
   TITLE_PLAQUE_RECT,
   computeDiagramLayout,
   computeMazeLayout,
@@ -87,8 +89,23 @@ function assertMazeValid(level: LevelPublic): ReturnType<typeof computeMazeLayou
 
   expect(maze.walls.length, `${level.id}: debe generar muros de laberinto`).toBeGreaterThan(0)
   expect(maze.turboPads.length, `${level.id}: debe incluir zonas turbo`).toBeGreaterThanOrEqual(2)
+  expect(maze.asteroids.length, `${level.id}: debe incluir al menos 1 asteroide móvil`).toBeGreaterThanOrEqual(1)
+
+  const minPx = Math.min(...diagram.slots.map((s) => s.px))
+  const maxPx = Math.max(...diagram.slots.map((s) => s.px))
+  if (diagram.slots.length >= 4) {
+    expect(maxPx - minPx, `${level.id}: debe distribuir el diagrama aprovechando el ancho`).toBeGreaterThanOrEqual(
+      Math.round(DIAGRAM.w * 0.55),
+    )
+  }
+
+  for (const pad of maze.turboPads) {
+    expect(rectsIntersect(pad.rect, STORY_BANNER_RECT), `${level.id}: ${pad.id} vs story banner`).toBe(false)
+    expect(rectsIntersect(pad.rect, TITLE_PLAQUE_RECT), `${level.id}: ${pad.id} vs title`).toBe(false)
+  }
 
   for (const wall of maze.walls) {
+    expect(rectsIntersect(wall.rect, STORY_BANNER_RECT), `${level.id}: ${wall.id} vs story banner`).toBe(false)
     expect(rectsIntersect(wall.rect, TITLE_PLAQUE_RECT), `${level.id}: ${wall.id} vs title`).toBe(false)
     expect(
       rectsIntersect(wall.rect, { x: PLAYER_SPAWN.x - 18, y: PLAYER_SPAWN.y - 18, w: 36, h: 36 }),
@@ -124,13 +141,13 @@ describe('maze layout & BFS reachability invariants', () => {
       const maze = assertMazeValid(toPublicLevel(spec))
       if (n === 1) {
         expect(maze.walls.some((w) => w.kind === 'laser')).toBe(false)
-        expect(maze.drones.length).toBe(0)
+        expect(maze.asteroids.length).toBeGreaterThanOrEqual(1)
       }
-      if (n >= 3) {
+      if (n >= 2) {
         expect(maze.walls.some((w) => w.kind === 'laser'), `level-0${n} debe tener compuerta láser`).toBe(true)
       }
-      if (n >= 6) {
-        expect(maze.drones.length, `level-${n} debe tener drones firewall`).toBeGreaterThanOrEqual(1)
+      if (n >= 3) {
+        expect(maze.asteroids.length, `level-${n} debe tener asteroides patrullando`).toBeGreaterThanOrEqual(2)
       }
     }
   })

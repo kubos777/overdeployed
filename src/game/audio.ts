@@ -407,6 +407,50 @@ class RetroAudioEngine {
     ])
   }
 
+  playAsteroidHit(): void {
+    this.playNoiseBurst(0.24, 'lowpass', 420, 75, 0.18)
+    this.playSequence([
+      { freq: 190, duration: 0.08, type: 'sawtooth', gain: 0.1 },
+      { freq: 110, duration: 0.12, type: 'square', gain: 0.09, delay: 0.07 },
+      { freq: 68, duration: 0.18, type: 'sawtooth', gain: 0.1, delay: 0.16 },
+    ])
+  }
+
+  playMeteorWarn(): void {
+    this.playSequence([
+      { freq: 1180, duration: 0.08, type: 'sine', gain: 0.04 },
+      { freq: 880, duration: 0.12, type: 'triangle', gain: 0.035, delay: 0.07 },
+    ])
+  }
+
+  playMeteorHit(): void {
+    this.playNoiseBurst(0.22, 'bandpass', 900, 140, 0.15)
+    this.playSequence([
+      { freq: 620, duration: 0.06, type: 'sawtooth', gain: 0.085 },
+      { freq: 210, duration: 0.12, type: 'square', gain: 0.09, delay: 0.05 },
+      { freq: 95, duration: 0.16, type: 'sawtooth', gain: 0.09, delay: 0.14 },
+    ])
+  }
+
+  playBootPickup(): void {
+    this.playSequence([
+      { freq: 523.25, duration: 0.045, type: 'square', gain: 0.07 },
+      { freq: 659.25, duration: 0.045, type: 'square', gain: 0.07, delay: 0.04 },
+      { freq: 783.99, duration: 0.05, type: 'square', gain: 0.075, delay: 0.08 },
+      { freq: 1046.5, duration: 0.06, type: 'square', gain: 0.08, delay: 0.125 },
+      { freq: 1318.51, duration: 0.12, type: 'triangle', gain: 0.085, delay: 0.18 },
+    ])
+  }
+
+  playPotionHeal(): void {
+    this.playSequence([
+      { freq: 440, duration: 0.06, type: 'triangle', gain: 0.08 },
+      { freq: 554.37, duration: 0.06, type: 'sine', gain: 0.08, delay: 0.055 },
+      { freq: 659.25, duration: 0.07, type: 'triangle', gain: 0.085, delay: 0.11 },
+      { freq: 880, duration: 0.15, type: 'sine', gain: 0.09, delay: 0.17 },
+    ])
+  }
+
   subscribeMusicChange(listener: () => void): () => void {
     this.musicListeners.add(listener)
     return () => {

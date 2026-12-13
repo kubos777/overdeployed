@@ -7,7 +7,7 @@ import {
   type CoopRoomState,
   type CoopSharedHint,
 } from '../shared/coop-protocol'
-import { computeRoomClockFromStart } from '../shared/hazard-rules'
+import { computeRoomClockFromStart, type DamageSource } from '../shared/hazard-rules'
 import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../shared/level-spec'
 import { timeLimitFor } from '../shared/scoring'
 import { getGameApi } from './data/api'
@@ -49,6 +49,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [deployResult, setDeployResult] = useState<DeployResultPayload | null>(null)
   const [timedOut, setTimedOut] = useState(false)
   const [caughtBy, setCaughtBy] = useState<'anti-character' | 'spirit' | null>(null)
+  const [defeatedBy, setDefeatedBy] = useState<DamageSource | null>(null)
   const [deployError, setDeployError] = useState<string | null>(null)
   const [generatingAi, setGeneratingAi] = useState(false)
   const [showHints, setShowHints] = useState(false)
@@ -125,8 +126,15 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined)
-    } else if (stageRef.current?.requestFullscreen) {
-      void stageRef.current.requestFullscreen().catch(() => undefined)
+      return
+    }
+    const target = document.documentElement ?? stageRef.current
+    if (target?.requestFullscreen) {
+      void target.requestFullscreen().catch(() => {
+        if (stageRef.current?.requestFullscreen) {
+          void stageRef.current.requestFullscreen().catch(() => undefined)
+        }
+      })
     }
   }, [])
 
@@ -177,10 +185,17 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   useEffect(() => {
     if (view !== 'playing') return
     const paused =
-      showBriefing || showHints || showCoopModal || deployPending || deployResult !== null || timedOut || caughtBy !== null
+      showBriefing ||
+      showHints ||
+      showCoopModal ||
+      deployPending ||
+      deployResult !== null ||
+      timedOut ||
+      caughtBy !== null ||
+      defeatedBy !== null
     gameRef.current?.registry.set('startPaused', paused)
     gameEvents.emit('SET_INPUT_PAUSED', { paused })
-  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy])
+  }, [view, showBriefing, showHints, showCoopModal, deployPending, deployResult, timedOut, caughtBy, defeatedBy])
 
   const startLevel = useCallback(
     (level: LevelPublic, options?: { skipBriefing?: boolean }) => {
@@ -192,6 +207,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployResult(null)
       setTimedOut(false)
       setCaughtBy(null)
+      setDefeatedBy(null)
       setDeployError(null)
       setShowCoopModal(false)
       setShowBriefing(!options?.skipBriefing)
@@ -397,6 +413,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployPending(false)
       setDeployResult(null)
       setCaughtBy(null)
+      setDefeatedBy(null)
       setTimedOut(true)
     }
 
@@ -404,7 +421,16 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       setDeployPending(false)
       setDeployResult(null)
       setTimedOut(false)
+      setDefeatedBy(null)
       setCaughtBy(source)
+    }
+
+    const onPlayerDefeated = ({ source }: { levelId: string; source: DamageSource; elapsedSec: number }) => {
+      setDeployPending(false)
+      setDeployResult(null)
+      setTimedOut(false)
+      setCaughtBy(null)
+      setDefeatedBy(source)
     }
 
     const onHintCollected = ({ hintId, serviceId, text }: { hintId: string; serviceId: string; text: string }) => {
@@ -457,11 +483,13 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     gameEvents.on('DEPLOY_REQUEST', onDeployRequest)
     gameEvents.on('TIME_EXPIRED', onTimeExpired)
     gameEvents.on('PLAYER_CAUGHT', onPlayerCaught)
+    gameEvents.on('PLAYER_DEFEATED', onPlayerDefeated)
     gameEvents.on('HINT_COLLECTED', onHintCollected)
     return () => {
       gameEvents.off('DEPLOY_REQUEST', onDeployRequest)
       gameEvents.off('TIME_EXPIRED', onTimeExpired)
       gameEvents.off('PLAYER_CAUGHT', onPlayerCaught)
+      gameEvents.off('PLAYER_DEFEATED', onPlayerDefeated)
       gameEvents.off('HINT_COLLECTED', onHintCollected)
     }
   }, [api, coopService, failedDeploys, activeLevel, profile])
@@ -715,6 +743,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               setDeployResult(null)
               setTimedOut(false)
               setCaughtBy(null)
+              setDefeatedBy(null)
               setShowBriefing(false)
               setDeployError(null)
               setView('level-map')
@@ -740,10 +769,78 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
               ⚠ {deployError}
             </div>
           )}
+
+          {/* Renderizado dentro de stageRef para garantizar visibilidad total en pantalla completa */}
+          {showHints && profile && (
+            <GrimorioPanel
+              levels={PUBLIC_LEVELS}
+              unlockedHintIds={profile.hintsUnlocked}
+              sessionHints={sessionHints}
+              onClose={() => setShowHints(false)}
+            />
+          )}
+
+          {(deployPending || deployResult || timedOut || caughtBy || defeatedBy) && (
+            <DeployResultModal
+              pending={deployPending}
+              result={deployResult}
+              timedOut={timedOut}
+              caughtBy={caughtBy}
+              defeatedBy={defeatedBy}
+              failedDeploys={failedDeploys}
+              levelTitle={activeLevel.title}
+              hasNextLevel={Boolean(nextLevel)}
+              onRetry={() => {
+                if (deployResult && deployResult.stars >= 1) {
+                  startLevel(activeLevel)
+                } else {
+                  setDeployResult(null)
+                }
+              }}
+              onRestartLevel={() => {
+                if (coopRoom && coopRoom.hostUserId === profile?.userId) {
+                  void handleStartCoopMatch(activeLevel.id)
+                } else {
+                  startLevel(activeLevel)
+                }
+              }}
+              onNextLevel={() => {
+                if (nextLevel) {
+                  if (coopRoom && coopRoom.hostUserId === profile?.userId) {
+                    void handleStartCoopMatch(nextLevel.id)
+                  } else {
+                    startLevel(nextLevel)
+                  }
+                }
+              }}
+              onExitToMap={() => {
+                if (document.fullscreenElement) {
+                  void document.exitFullscreen().catch(() => undefined)
+                }
+                setDeployPending(false)
+                setDeployResult(null)
+                setTimedOut(false)
+                setCaughtBy(null)
+                setDefeatedBy(null)
+                setView('level-map')
+              }}
+            />
+          )}
+
+          {showBriefing && (
+            <MissionBriefingModal
+              level={activeLevel}
+              playerNickname={profile.nickname}
+              playerSkin={profile.skin}
+              playerColor={profile.color}
+              coopMode={Boolean(coopRoom)}
+              onStart={() => setShowBriefing(false)}
+            />
+          )}
         </div>
       )}
 
-      {showHints && profile && (
+      {view !== 'playing' && showHints && profile && (
         <GrimorioPanel
           levels={PUBLIC_LEVELS}
           unlockedHintIds={profile.hintsUnlocked}
@@ -758,59 +855,6 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           levels={PUBLIC_LEVELS}
           currentUserId={profile?.userId ?? userId}
           onClose={() => setShowLeaderboard(false)}
-        />
-      )}
-
-      {(deployPending || deployResult || timedOut || caughtBy) && activeLevel && (
-        <DeployResultModal
-          pending={deployPending}
-          result={deployResult}
-          timedOut={timedOut}
-          caughtBy={caughtBy}
-          failedDeploys={failedDeploys}
-          levelTitle={activeLevel.title}
-          hasNextLevel={Boolean(nextLevel)}
-          onRetry={() => {
-            if (deployResult && deployResult.stars >= 1) {
-              startLevel(activeLevel)
-            } else {
-              setDeployResult(null)
-            }
-          }}
-          onRestartLevel={() => {
-            if (coopRoom && coopRoom.hostUserId === profile?.userId) {
-              void handleStartCoopMatch(activeLevel.id)
-            } else {
-              startLevel(activeLevel)
-            }
-          }}
-          onNextLevel={() => {
-            if (nextLevel) {
-              if (coopRoom && coopRoom.hostUserId === profile?.userId) {
-                void handleStartCoopMatch(nextLevel.id)
-              } else {
-                startLevel(nextLevel)
-              }
-            }
-          }}
-          onExitToMap={() => {
-            setDeployPending(false)
-            setDeployResult(null)
-            setTimedOut(false)
-            setCaughtBy(null)
-            setView('level-map')
-          }}
-        />
-      )}
-
-      {showBriefing && activeLevel && profile && (
-        <MissionBriefingModal
-          level={activeLevel}
-          playerNickname={profile.nickname}
-          playerSkin={profile.skin}
-          playerColor={profile.color}
-          coopMode={Boolean(coopRoom)}
-          onStart={() => setShowBriefing(false)}
         />
       )}
 

@@ -27,6 +27,10 @@ export type PixelIconName =
   | 'copy'
   | 'link'
   | 'cache'
+  | 'heart'
+  | 'boot'
+  | 'potion'
+  | 'asteroid'
 
 interface PixelIconProps {
   name: PixelIconName
@@ -70,16 +74,18 @@ function renderGlyph(name: PixelIconName, customColor?: string): React.ReactNode
     case 'hint':
       return (
         <>
-          {/* Orbe/gema de pista dorada */}
-          <rect x="5" y="2" width="6" height="2" fill="#ffd166" />
-          <rect x="3" y="4" width="10" height="6" fill="#ff6b2b" />
-          <rect x="4" y="4" width="8" height="5" fill="#ffd166" />
-          <rect x="5" y="5" width="3" height="3" fill="#f7f0e1" />
-          <rect x="5" y="10" width="6" height="2" fill="#b8aacf" />
-          <rect x="6" y="12" width="4" height="2" fill="#4c3f75" />
-          <rect x="7" y="0" width="2" height="1" fill="#38e59d" />
-          <rect x="1" y="6" width="1" height="2" fill="#38e59d" />
-          <rect x="14" y="6" width="1" height="2" fill="#38e59d" />
+          {/* Faro/bombilla luminosa de pista cian-oro */}
+          <rect x="7" y="0" width="2" height="2" fill="#38e59d" />
+          <rect x="2" y="2" width="2" height="2" fill="#38bdf8" />
+          <rect x="12" y="2" width="2" height="2" fill="#38bdf8" />
+          <rect x="5" y="3" width="6" height="2" fill="#ffd166" />
+          <rect x="3" y="5" width="10" height="5" fill="#ffd166" />
+          <rect x="4" y="4" width="8" height="5" fill="#ff9f1c" />
+          <rect x="6" y="5" width="4" height="3" fill="#f7f0e1" />
+          <rect x="5" y="10" width="6" height="2" fill="#38bdf8" />
+          <rect x="6" y="12" width="4" height="2" fill="#b8aacf" />
+          <rect x="1" y="6" width="1" height="2" fill="#ffd166" />
+          <rect x="14" y="6" width="1" height="2" fill="#ffd166" />
         </>
       )
 
@@ -370,6 +376,55 @@ function renderGlyph(name: PixelIconName, customColor?: string): React.ReactNode
           <rect x="5" y="3" width="2" height="1" fill="#090612" />
           <rect x="5" y="7" width="2" height="1" fill="#ffd166" />
           <rect x="5" y="11" width="2" height="1" fill="#ffd166" />
+        </>
+      )
+
+    case 'heart':
+      return (
+        <>
+          <rect x="3" y="3" width="4" height="2" fill="#ff3b6b" />
+          <rect x="9" y="3" width="4" height="2" fill="#ff3b6b" />
+          <rect x="2" y="5" width="12" height="4" fill="#ff3b6b" />
+          <rect x="3" y="5" width="2" height="2" fill="#ff9eb5" />
+          <rect x="4" y="9" width="8" height="2" fill="#ff3b6b" />
+          <rect x="6" y="11" width="4" height="2" fill="#e11d48" />
+          <rect x="7" y="13" width="2" height="1" fill="#9f1239" />
+        </>
+      )
+
+    case 'boot':
+      return (
+        <>
+          <rect x="1" y="4" width="3" height="2" fill="#f7f0e1" />
+          <rect x="2" y="6" width="3" height="2" fill="#ffd166" />
+          <rect x="5" y="3" width="5" height="7" fill="#38bdf8" />
+          <rect x="5" y="8" width="10" height="4" fill="#0284c7" />
+          <rect x="7" y="9" width="5" height="2" fill="#ff3b6b" />
+          <rect x="4" y="12" width="11" height="2" fill="#ffd166" />
+        </>
+      )
+
+    case 'potion':
+      return (
+        <>
+          <rect x="6" y="2" width="4" height="2" fill="#d97706" />
+          <rect x="5" y="4" width="6" height="2" fill="#cbd5e1" />
+          <rect x="4" y="6" width="8" height="7" fill="#ff3b6b" />
+          <rect x="3" y="8" width="10" height="4" fill="#ff3b6b" />
+          <rect x="7" y="7" width="2" height="5" fill="#f7f0e1" />
+          <rect x="5" y="9" width="6" height="1" fill="#f7f0e1" />
+        </>
+      )
+
+    case 'asteroid':
+      return (
+        <>
+          <rect x="4" y="2" width="8" height="12" fill="#64748b" />
+          <rect x="2" y="5" width="12" height="6" fill="#475569" />
+          <rect x="5" y="4" width="3" height="3" fill="#94a3b8" />
+          <rect x="4" y="8" width="3" height="3" fill="#1e293b" />
+          <rect x="9" y="6" width="3" height="3" fill="#1e293b" />
+          <rect x="7" y="9" width="2" height="2" fill="#ff6b2b" />
         </>
       )
   }

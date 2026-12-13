@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import type { DamageSource } from '../../shared/hazard-rules'
 import { MAX_DEPLOY_ATTEMPTS } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import type { DeployResultPayload } from '../game/events'
@@ -10,6 +11,7 @@ interface DeployResultModalProps {
   result: DeployResultPayload | null
   timedOut?: boolean
   caughtBy?: 'anti-character' | 'spirit' | null
+  defeatedBy?: DamageSource | null
   failedDeploys: number
   levelTitle: string
   hasNextLevel: boolean
@@ -24,6 +26,7 @@ export function DeployResultModal({
   result,
   timedOut = false,
   caughtBy = null,
+  defeatedBy = null,
   failedDeploys,
   levelTitle,
   hasNextLevel,
@@ -33,8 +36,9 @@ export function DeployResultModal({
   onExitToMap,
 }: DeployResultModalProps): React.ReactElement {
   const isCaught = Boolean(caughtBy)
+  const isDefeated = Boolean(defeatedBy)
   let cinemaPhase: RocketCinemaPhase = 'launching'
-  if (timedOut || isCaught) {
+  if (timedOut || isCaught || isDefeated) {
     cinemaPhase = 'exploded'
   } else if (!pending && result) {
     if (result.stars === 3) cinemaPhase = 'moon-success'
@@ -43,7 +47,7 @@ export function DeployResultModal({
   }
 
   useEffect(() => {
-    if (isCaught) {
+    if (isCaught || isDefeated) {
       gameAudio.playPlayerCaught()
       return
     }
@@ -55,12 +59,12 @@ export function DeployResultModal({
     if (result.stars === 3) gameAudio.playMoonLanding()
     else if (result.stars >= 1) gameAudio.playCrashLanding()
     else gameAudio.playExplosion()
-  }, [isCaught, pending, result, timedOut])
+  }, [isCaught, isDefeated, pending, result, timedOut])
 
   const attemptsLeft = Math.max(0, MAX_DEPLOY_ATTEMPTS - failedDeploys)
-  const passed = Boolean(result && result.stars >= 1 && !timedOut && !isCaught)
+  const passed = Boolean(result && result.stars >= 1 && !timedOut && !isCaught && !isDefeated)
   const outOfAttempts = !passed && attemptsLeft <= 0
-  const mustRestart = timedOut || isCaught || outOfAttempts
+  const mustRestart = timedOut || isCaught || isDefeated || outOfAttempts
 
   return (
     <div className="retro-modal-backdrop">
@@ -88,42 +92,54 @@ export function DeployResultModal({
             name={
               pending
                 ? 'rocket'
-                : caughtBy === 'anti-character'
-                  ? 'skull'
-                  : caughtBy === 'spirit'
-                    ? 'ghost'
-                    : timedOut
-                      ? 'clock'
-                      : passed
-                        ? 'moon'
-                        : 'bolt'
+                : defeatedBy === 'asteroid'
+                  ? 'asteroid'
+                  : defeatedBy === 'laser'
+                    ? 'bolt'
+                    : defeatedBy === 'shooting-star'
+                      ? 'spark'
+                      : caughtBy === 'anti-character'
+                        ? 'skull'
+                        : caughtBy === 'spirit'
+                          ? 'ghost'
+                          : timedOut
+                            ? 'clock'
+                            : passed
+                              ? 'moon'
+                              : 'bolt'
             }
             size={18}
           />
           <span>
             {pending
               ? 'DESPLEGANDO A LA LUNA...'
-              : caughtBy === 'anti-character'
-                ? '¡ATRAPADO POR EL ANTI-PILOTO!'
-                : caughtBy === 'spirit'
-                  ? '¡ATRAPADO POR UN ESPÍRITU!'
-                  : timedOut
-                    ? 'TIEMPO AGOTADO'
-                    : passed
-                      ? result?.stars === 3
-                        ? '¡DEPLOY PERFECTO!'
-                        : '¡ATERRIZAJE FORZOSO!'
-                      : 'DEPLOY FALLIDO'}
+              : defeatedBy === 'asteroid'
+                ? '¡IMPACTO DE ASTEROIDE!'
+                : defeatedBy === 'laser'
+                  ? '¡DESCARGA LÁSER CRÍTICA!'
+                  : defeatedBy === 'shooting-star'
+                    ? '¡GOLPE DE ESTRELLA FUGAZ!'
+                    : caughtBy === 'anti-character'
+                      ? '¡ATRAPADO POR EL ANTI-PILOTO!'
+                      : caughtBy === 'spirit'
+                        ? '¡ATRAPADO POR UN ESPÍRITU!'
+                        : timedOut
+                          ? 'TIEMPO AGOTADO'
+                          : passed
+                            ? result?.stars === 3
+                              ? '¡DEPLOY PERFECTO!'
+                              : '¡ATERRIZAJE FORZOSO!'
+                            : 'DEPLOY FALLIDO'}
           </span>
         </h2>
 
         <RocketDeployCinema phase={cinemaPhase} />
 
-        {!pending && (result || timedOut || isCaught) && (
+        {!pending && (result || timedOut || isCaught || isDefeated) && (
           <>
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10, margin: '8px 0 14px' }}>
               {[1, 2, 3].map((n) => {
-                const earned = Boolean(result && n <= result.stars && !timedOut && !isCaught)
+                const earned = Boolean(result && n <= result.stars && !timedOut && !isCaught && !isDefeated)
                 return (
                   <span
                     key={n}
@@ -149,7 +165,7 @@ export function DeployResultModal({
                 gap: 6,
               }}
             >
-              {result && !timedOut && !isCaught && (
+              {result && !timedOut && !isCaught && !isDefeated && (
                 <>
                   <div>
                     Aciertos:{' '}
@@ -166,7 +182,18 @@ export function DeployResultModal({
                 </>
               )}
 
-              {isCaught && (
+              {isDefeated && (
+                <div style={{ color: '#ffb4c6', fontSize: 12 }}>
+                  {defeatedBy === 'asteroid'
+                    ? 'Un asteroide agotó por completo tu barra de energía.'
+                    : defeatedBy === 'laser'
+                      ? 'Las compuertas láser agotaron tu barra de energía.'
+                      : 'Una estrella fugaz agotó tu barra de energía.'}{' '}
+                  Tendrás que reiniciar el sector para intentarlo de nuevo.
+                </div>
+              )}
+
+              {isCaught && !isDefeated && (
                 <div style={{ color: '#ffb4c6', fontSize: 12 }}>
                   {caughtBy === 'anti-character'
                     ? 'Tu Anti-Piloto te alcanzó durante la cuenta regresiva acelerada.'
@@ -175,13 +202,13 @@ export function DeployResultModal({
                 </div>
               )}
 
-              {timedOut && !isCaught && (
+              {timedOut && !isCaught && !isDefeated && (
                 <div style={{ color: '#ffb4c6', fontSize: 12 }}>
                   El reloj llegó a 00:00 antes de completar el despliegue. Reinicia el nivel para intentarlo de nuevo.
                 </div>
               )}
 
-              {!passed && !timedOut && !isCaught && (
+              {!passed && !timedOut && !isCaught && !isDefeated && (
                 <div style={{ color: '#ffb4c6', fontSize: 12 }}>
                   {outOfAttempts
                     ? 'Te quedaste sin cohetes (0/3). Reinicia el nivel desde cero para volver a intentar.'

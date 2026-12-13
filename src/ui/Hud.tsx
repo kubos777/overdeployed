@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { COOP_MAX_MEMBERS, type CoopMember } from '../../shared/coop-protocol'
+import { PLAYER_MAX_HP } from '../../shared/hazard-rules'
 import type { AiGenerationMeta, LevelSoundtrack } from '../../shared/level-spec'
 import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
@@ -47,7 +48,10 @@ export function Hud({
   const [alertBanner, setAlertBanner] = useState<{ title: string; color: string } | null>(null)
   const [filled, setFilled] = useState(0)
   const [total, setTotal] = useState(0)
-  const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Agarra un cartucho [E] y toca orbes dorados para ver su pista')
+  const [prompt, setPrompt] = useState('WASD/Flechas para moverte · Esquiva asteroides/láseres · Zapatito = velocidad · Pócima = +vida')
+  const [hp, setHp] = useState(PLAYER_MAX_HP)
+  const [maxHp, setMaxHp] = useState(PLAYER_MAX_HP)
+  const [speedBootsActive, setSpeedBootsActive] = useState(false)
   const [musicOn, setMusicOn] = useState(gameAudio.isMusicEnabled())
   const [copiedCode, setCopiedCode] = useState(false)
 
@@ -55,6 +59,9 @@ export function Hud({
     setRemaining(timeLimitFor(parTimeSec))
     setHurryUp(false)
     setAntiActive(false)
+    setHp(PLAYER_MAX_HP)
+    setMaxHp(PLAYER_MAX_HP)
+    setSpeedBootsActive(false)
     setAlertBanner(null)
     let bannerTimeout: number | null = null
     const triggerBanner = (title: string, color: string) => {
@@ -91,6 +98,19 @@ export function Hud({
       setTotal(t)
     }
     const onPrompt = ({ text }: { text: string }) => setPrompt(text)
+    const onHealth = ({
+      hp: nextHp,
+      maxHp: nextMax,
+      speedBootsActive: boots,
+    }: {
+      hp: number
+      maxHp: number
+      speedBootsActive: boolean
+    }) => {
+      setHp(nextHp)
+      setMaxHp(nextMax)
+      setSpeedBootsActive(boots)
+    }
 
     const unsubscribeMusic = gameAudio.subscribeMusicChange(() => {
       setMusicOn(gameAudio.isMusicEnabled())
@@ -100,6 +120,7 @@ export function Hud({
     gameEvents.on('ANTI_CHARACTER_SPAWNED', onAntiSpawn)
     gameEvents.on('SLOTS_UPDATED', onSlots)
     gameEvents.on('ACTION_PROMPT', onPrompt)
+    gameEvents.on('PLAYER_HEALTH_UPDATED', onHealth)
     return () => {
       unsubscribeMusic()
       if (bannerTimeout !== null) window.clearTimeout(bannerTimeout)
@@ -108,6 +129,7 @@ export function Hud({
       gameEvents.off('ANTI_CHARACTER_SPAWNED', onAntiSpawn)
       gameEvents.off('SLOTS_UPDATED', onSlots)
       gameEvents.off('ACTION_PROMPT', onPrompt)
+      gameEvents.off('PLAYER_HEALTH_UPDATED', onHealth)
     }
   }, [levelTitle, levelOrder, parTimeSec])
 
@@ -207,6 +229,72 @@ export function Hud({
             </span>
           )}
         </span>
+
+        {/* Barra de vida + Botas Veloces */}
+        <div
+          title={`Energía del piloto: ${hp}/${maxHp} HP`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            background: 'var(--bg-void)',
+            border: `2px solid ${hp <= 30 ? 'var(--coral)' : 'var(--border-plum)'}`,
+            padding: '3px 8px',
+            borderRadius: 5,
+          }}
+        >
+          <PixelIcon name="heart" size={14} />
+          <div
+            style={{
+              width: 64,
+              height: 9,
+              background: '#1e1933',
+              border: '1.5px solid #090612',
+              borderRadius: 3,
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.max(0, Math.min(100, Math.round((hp / Math.max(1, maxHp)) * 100)))}%`,
+                height: '100%',
+                background: hp > 60 ? 'var(--mint)' : hp > 30 ? 'var(--gold)' : 'var(--coral)',
+                transition: 'width 0.18s ease, background 0.18s ease',
+              }}
+            />
+          </div>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: hp > 60 ? 'var(--mint)' : hp > 30 ? 'var(--gold)' : 'var(--coral)',
+              minWidth: 26,
+            }}
+          >
+            {hp}
+          </span>
+        </div>
+
+        {speedBootsActive && (
+          <span
+            title="Botas Veloces activas hasta recibir golpe de asteroide"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'rgba(2, 132, 199, 0.25)',
+              border: '2px solid #38bdf8',
+              color: '#38bdf8',
+              padding: '2px 7px',
+              borderRadius: 5,
+              fontSize: 10.5,
+              fontWeight: 700,
+            }}
+          >
+            <PixelIcon name="boot" size={13} />
+            <span>VELOZ</span>
+          </span>
+        )}
 
         {/* Cohetes de intentos */}
         <span title="Cohetes restantes" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>

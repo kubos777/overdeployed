@@ -66,6 +66,12 @@ export const TITLE_PLAQUE_RECT: Rect = {
   w: 248,
   h: 32,
 }
+export const STORY_BANNER_RECT: Rect = {
+  x: DIAGRAM.x,
+  y: DIAGRAM.y - 36,
+  w: DIAGRAM.w,
+  h: 36,
+}
 
 export function rectsIntersect(a: Rect, b: Rect, pad = 0): boolean {
   return (
@@ -131,23 +137,40 @@ function clipSegmentToBorder(center: Point, target: Point): Point {
 }
 
 export function computeDiagramLayout(level: LevelPublic): DiagramLayout {
-  const minX = DIAGRAM.x + 88
-  const maxX = DIAGRAM.x + DIAGRAM.w - 88
-  const minY = DIAGRAM.y + 78
-  const maxY = DIAGRAM.y + DIAGRAM.h - 78
+  const minX = DIAGRAM.x + 106
+  const maxX = DIAGRAM.x + DIAGRAM.w - 106
+  const minY = DIAGRAM.y + 66
+  const maxY = DIAGRAM.y + DIAGRAM.h - 76
 
-  // 1. Posiciones iniciales mapeadas desde coordenadas normalizadas [0,1]
-  const coords = level.slots.map((slot, index) => ({
-    slotId: slot.id,
-    index,
-    role: slot.role,
-    px: Math.round(minX + slot.x * (maxX - minX)),
-    py: Math.round(minY + slot.y * (maxY - minY)),
-  }))
+  // 1. Estirar y distribuir coordenadas normalizadas para aprovechar toda la mesa Blueprint
+  let minRawX = Infinity
+  let maxRawX = -Infinity
+  let minRawY = Infinity
+  let maxRawY = -Infinity
+  for (const s of level.slots) {
+    if (s.x < minRawX) minRawX = s.x
+    if (s.x > maxRawX) maxRawX = s.x
+    if (s.y < minRawY) minRawY = s.y
+    if (s.y > maxRawY) maxRawY = s.y
+  }
+  const spanX = maxRawX - minRawX
+  const spanY = maxRawY - minRawY
+
+  const coords = level.slots.map((slot, index) => {
+    const nx = spanX > 0.05 ? (slot.x - minRawX) / spanX : 0.5
+    const ny = spanY > 0.05 ? (slot.y - minRawY) / spanY : 0.5
+    return {
+      slotId: slot.id,
+      index,
+      role: slot.role,
+      px: Math.round(minX + nx * (maxX - minX)),
+      py: Math.round(minY + ny * (maxY - minY)),
+    }
+  })
 
   // 2. Separación determinística anti-colisión (socket + espacio reservado para rol)
-  const minDx = 166
-  const minDy = 112
+  const minDx = 170
+  const minDy = 118
   for (let iter = 0; iter < 60; iter++) {
     let moved = false
 
@@ -509,11 +532,12 @@ export interface TurboPadItem {
   dirY: number
 }
 
-export interface PatrolDroneItem {
+export interface PatrolAsteroidItem {
   id: string
-  x: number
-  minY: number
-  maxY: number
+  x1: number
+  y1: number
+  x2: number
+  y2: number
   speed: number
   phase: number
   radius: number
@@ -522,7 +546,7 @@ export interface PatrolDroneItem {
 export interface MazeLayout {
   walls: MazeWallRect[]
   turboPads: TurboPadItem[]
-  drones: PatrolDroneItem[]
+  asteroids: PatrolAsteroidItem[]
   tierLabel: string
 }
 
@@ -657,6 +681,7 @@ export function computeMazeLayout(
 
   const isWallSafe = (rect: Rect, slotPad = 14): boolean => {
     if (!rectContainedIn(rect, arenaBounds)) return false
+    if (rectsIntersect(rect, STORY_BANNER_RECT, 4)) return false
     if (rectsIntersect(rect, TITLE_PLAQUE_RECT, 10)) return false
     if (rectsIntersect(rect, padKeepout, 4)) return false
     if (rectsIntersect(rect, spawnKeepout, 4)) return false
@@ -728,7 +753,7 @@ export function computeMazeLayout(
           { y: 560, h: 96 },
         ]
 
-  if (tier >= 3) {
+  if (tier >= 2) {
     leftPrimaryDoors.push({
       y: 356,
       h: 92,
@@ -747,7 +772,7 @@ export function computeMazeLayout(
           { y: 506, h: 96 },
         ]
 
-  if (tier >= 7) {
+  if (tier >= 6) {
     rightPrimaryDoors.push({
       y: 364,
       h: 92,
@@ -837,7 +862,7 @@ export function computeMazeLayout(
       }
       walls.push(trialWall)
       const check = verifyMazeReachability(
-        { walls, turboPads: [], drones: [], tierLabel: '' },
+        { walls, turboPads: [], asteroids: [], tierLabel: '' },
         diagram,
         cards,
       )
@@ -849,18 +874,18 @@ export function computeMazeLayout(
     }
   }
 
-  // 5. Zonas Turbo (esmeralda) en corredores estratégicos
+  // 5. Zonas Turbo (neón arcade, siempre libres de texto e historia)
   const turboCandidates: TurboPadItem[] = [
-    { id: 'turbo-south-w', rect: { x: 540, y: 706, w: 58, h: 24 }, dirX: -1, dirY: 0 },
-    { id: 'turbo-south-e', rect: { x: 842, y: 706, w: 58, h: 24 }, dirX: 1, dirY: 0 },
-    { id: 'turbo-north', rect: { x: 686, y: 68, w: 68, h: 18 }, dirX: tier % 2 === 0 ? 1 : -1, dirY: 0 },
+    { id: 'turbo-south-w', rect: { x: 506, y: 710, w: 78, h: 28 }, dirX: -1, dirY: 0 },
+    { id: 'turbo-south-e', rect: { x: 856, y: 710, w: 78, h: 28 }, dirX: 1, dirY: 0 },
+    { id: 'turbo-west-lane', rect: { x: 274, y: 374, w: 28, h: 66 }, dirX: 0, dirY: -1 },
+    { id: 'turbo-east-lane', rect: { x: 1138, y: 374, w: 28, h: 66 }, dirX: 0, dirY: 1 },
   ]
-  if (tier >= 5) {
-    turboCandidates.push({ id: 'turbo-mid-w', rect: { x: 278, y: 390, w: 24, h: 48 }, dirX: 0, dirY: -1 })
-  }
 
   const turboPads = turboCandidates.filter((pad) => {
     if (!rectContainedIn(pad.rect, arenaBounds)) return false
+    if (rectsIntersect(pad.rect, STORY_BANNER_RECT, 6)) return false
+    if (rectsIntersect(pad.rect, TITLE_PLAQUE_RECT, 6)) return false
     for (const w of walls) {
       if (rectsIntersect(pad.rect, w.rect, 4)) return false
     }
@@ -870,45 +895,84 @@ export function computeMazeLayout(
     return true
   })
 
-  // 6. Drones Firewall patrullando pasillos laterales interiores (sectores 6–10)
-  const drones: PatrolDroneItem[] = []
-  const isLaneClear = (x: number, minY: number, maxY: number, radius: number): boolean => {
-    const sweep: Rect = { x: x - radius, y: minY - radius, w: radius * 2, h: maxY - minY + radius * 2 }
+  // 6. Asteroides patrullando corredores (empujan fuerte y restan vida al chocar)
+  const asteroids: PatrolAsteroidItem[] = []
+  const isAsteroidLaneClear = (x1: number, y1: number, x2: number, y2: number, radius: number): boolean => {
+    const minLx = Math.min(x1, x2)
+    const maxLx = Math.max(x1, x2)
+    const minLy = Math.min(y1, y2)
+    const maxLy = Math.max(y1, y2)
+    const sweep: Rect = {
+      x: minLx - radius,
+      y: minLy - radius,
+      w: maxLx - minLx + radius * 2,
+      h: maxLy - minLy + radius * 2,
+    }
     if (rectsIntersect(sweep, TITLE_PLAQUE_RECT, 6)) return false
+    if (rectsIntersect(sweep, STORY_BANNER_RECT, 4)) return false
+    if (rectsIntersect(sweep, padKeepout, 4)) return false
+    if (rectsIntersect(sweep, spawnKeepout, 4)) return false
     for (const w of walls) {
-      if (rectsIntersect(sweep, w.rect, 6)) return false
+      if (rectsIntersect(sweep, w.rect, 4)) return false
     }
     for (const s of diagram.slots) {
-      if (rectsIntersect(sweep, s.socketRect, 8) || rectsIntersect(sweep, s.roleRect, 4)) return false
+      if (rectsIntersect(sweep, s.socketRect, 6)) return false
     }
     return true
   }
 
-  if (tier >= 6 && isLaneClear(1144, 148, 600, 12)) {
-    drones.push({
-      id: 'drone-east',
-      x: 1144,
-      minY: 148,
-      maxY: 600,
-      speed: 1.05 + (tier - 6) * 0.08,
-      phase: 0,
-      radius: 12,
-    })
+  // Asteroide flanco este (presente desde Sector 1)
+  for (const candX of [1150, 1158]) {
+    if (isAsteroidLaneClear(candX, 148, candX, 602, 15)) {
+      asteroids.push({
+        id: 'ast-east',
+        x1: candX,
+        y1: 148,
+        x2: candX,
+        y2: 602,
+        speed: 0.8 + tier * 0.06,
+        phase: 0,
+        radius: 15,
+      })
+      break
+    }
   }
-  if (tier >= 8 && isLaneClear(296, 160, 600, 12)) {
-    drones.push({
-      id: 'drone-west',
-      x: 296,
-      minY: 160,
-      maxY: 600,
-      speed: 1.1 + (tier - 8) * 0.1,
-      phase: Math.PI,
-      radius: 12,
+
+  // Asteroide flanco oeste (desde Sector 3, o fallback si el este no cupo)
+  if (tier >= 3 || asteroids.length === 0) {
+    for (const candX of [290, 282]) {
+      if (isAsteroidLaneClear(candX, 166, candX, 602, 15)) {
+        asteroids.push({
+          id: 'ast-west',
+          x1: candX,
+          y1: 166,
+          x2: candX,
+          y2: 602,
+          speed: 0.84 + tier * 0.06,
+          phase: Math.PI,
+          radius: 15,
+        })
+        break
+      }
+    }
+  }
+
+  // Asteroide corredor sur (sectores 6–10)
+  if ((tier >= 6 || asteroids.length === 0) && isAsteroidLaneClear(350, 686, 610, 686, 14)) {
+    asteroids.push({
+      id: 'ast-south',
+      x1: 350,
+      y1: 686,
+      x2: 610,
+      y2: 686,
+      speed: 0.95 + Math.max(0, tier - 6) * 0.07,
+      phase: Math.PI * 0.5,
+      radius: 14,
     })
   }
 
   const tierLabel =
-    tier <= 2 ? 'Sector Abierto' : tier <= 5 ? 'Laberinto Láser' : tier <= 8 ? 'Perímetro Firewall' : 'Fortaleza Lunar'
+    tier <= 2 ? 'Órbita con Asteroides' : tier <= 5 ? 'Laberinto Láser' : tier <= 8 ? 'Cinturón Denso' : 'Fortaleza Lunar'
 
-  return { walls, turboPads, drones, tierLabel }
+  return { walls, turboPads, asteroids, tierLabel }
 }

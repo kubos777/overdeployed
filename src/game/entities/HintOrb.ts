@@ -2,11 +2,13 @@ import Phaser from 'phaser'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { gameAudio } from '../audio'
 import { gameEvents } from '../events'
-import { LEFT_BAY, PAD_POS, RIGHT_BAY, WORLD, rectsIntersect, type MazeWallRect } from '../layout-engine'
+import { LEFT_BAY, PAD_POS, RIGHT_BAY, STORY_BANNER_RECT, WORLD, rectsIntersect, type MazeWallRect } from '../layout-engine'
 
 interface ActiveOrb {
   sprite: Phaser.GameObjects.Image
   ring: Phaser.GameObjects.Arc
+  outerRing: Phaser.GameObjects.Arc
+  tag: Phaser.GameObjects.Text
   baseY: number
   remainingMs: number
 }
@@ -100,13 +102,19 @@ export class HintOrbManager {
       }
 
       const bob = Math.sin(elapsedTimeMs * 0.006 + i) * 4
+      const pulse = 1 + Math.sin(elapsedTimeMs * 0.01 + i) * 0.14
       orb.sprite.y = orb.baseY + bob
       orb.ring.y = orb.baseY + bob
+      orb.outerRing.y = orb.baseY + bob
+      orb.outerRing.setScale(pulse)
+      orb.tag.y = orb.baseY + bob + 22
 
       if (orb.remainingMs <= BLINK_WINDOW_MS) {
         const visible = Math.floor(orb.remainingMs / 130) % 2 === 0
         orb.sprite.setAlpha(visible ? 1 : 0.2)
         orb.ring.setAlpha(visible ? 0.85 : 0.1)
+        orb.outerRing.setAlpha(visible ? 0.75 : 0.1)
+        orb.tag.setAlpha(visible ? 1 : 0.2)
       }
 
       if (Math.hypot(playerX - orb.sprite.x, playerY - orb.baseY) <= COLLECT_RADIUS) {
@@ -163,24 +171,38 @@ export class HintOrbManager {
       const farFromPlayer = Math.hypot(cx - playerX, cy - playerY) > 100
       const farFromPad = Math.hypot(cx - PAD_POS.x, cy - PAD_POS.y) > 125
       const farFromOthers = this.activeOrbs.every((o) => Math.hypot(cx - o.sprite.x, cy - o.baseY) > 95)
-      const clearOfWalls = this.mazeWalls.every(
-        (w) => !rectsIntersect({ x: cx - 22, y: cy - 22, w: 44, h: 44 }, w.rect, 4),
-      )
-      if (farFromPlayer && farFromPad && farFromOthers && clearOfWalls) {
+      const orbBox = { x: cx - 22, y: cy - 22, w: 44, h: 44 }
+      const clearOfStory = !rectsIntersect(orbBox, STORY_BANNER_RECT, 6)
+      const clearOfWalls = this.mazeWalls.every((w) => !rectsIntersect(orbBox, w.rect, 4))
+      if (farFromPlayer && farFromPad && farFromOthers && clearOfStory && clearOfWalls) {
         ox = Math.round(cx)
         oy = Math.round(cy)
         break
       }
     }
 
-    const ring = this.scene.add.circle(ox, oy, 17, 0xffd166, 0.22).setDepth(39)
-    ring.setStrokeStyle(2, 0xffd166)
+    const outerRing = this.scene.add.circle(ox, oy, 23, 0x38bdf8, 0.12).setStrokeStyle(1.5, 0x38bdf8, 0.85).setDepth(38)
+    const ring = this.scene.add.circle(ox, oy, 17, 0xffd166, 0.28).setStrokeStyle(2, 0xffd166).setDepth(39)
 
-    const sprite = this.scene.add.image(ox, oy, 'hint-orb').setScale(1.45).setDepth(40)
+    const sprite = this.scene.add.image(ox, oy, 'hint-orb').setScale(1.42).setDepth(40)
+    const tag = this.scene.add
+      .text(ox, oy + 22, 'PISTA', {
+        fontFamily: 'Space Mono, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#ffd166',
+        backgroundColor: '#120e1e',
+        padding: { x: 4, y: 1 },
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 0)
+      .setDepth(40)
 
     this.activeOrbs.push({
       sprite,
       ring,
+      outerRing,
+      tag,
       baseY: oy,
       remainingMs: ORB_LIFETIME_MS,
     })
@@ -269,6 +291,8 @@ export class HintOrbManager {
     if (!orb) return
     orb.sprite.destroy()
     orb.ring.destroy()
+    orb.outerRing.destroy()
+    orb.tag.destroy()
     this.activeOrbs.splice(index, 1)
   }
 }

@@ -1,17 +1,28 @@
 import Phaser from 'phaser'
 import { COOP_PINGS, type CoopEvent, type CoopMember } from '../../../shared/coop-protocol'
 import {
+  DAMAGE_ASTEROID,
+  DAMAGE_LASER_GATE,
+  DAMAGE_SHOOTING_STAR,
+  HEAL_POTION_AMOUNT,
   HURRY_UP_SPEED_MULTIPLIER,
+  PLAYER_INVULN_MS,
+  PLAYER_MAX_HP,
   advanceClock,
+  applyDamage,
+  applyHeal,
   computeRoomClockFromStart,
   shouldSpawnAntiCharacter,
   shouldTriggerHurryUp,
+  type DamageSource,
 } from '../../../shared/hazard-rules'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { timeLimitFor } from '../../../shared/scoring'
 import { gameAudio } from '../audio'
 import { AntiCharacterManager } from '../entities/AntiCharacter'
 import { HintOrbManager } from '../entities/HintOrb'
+import { PowerUpManager } from '../entities/PowerUpManager'
+import { ShootingStarManager } from '../entities/ShootingStar'
 import { gameEvents, type CoopRegistryContext, type DeployResultPayload, type LoadLevelPayload } from '../events'
 import {
   DIAGRAM,
@@ -30,7 +41,7 @@ import {
   type DiagramLayout,
   type MazeLayout,
   type MazeWallRect,
-  type PatrolDroneItem,
+  type PatrolAsteroidItem,
   type TurboPadItem,
   type WarehouseCardLayoutItem,
 } from '../layout-engine'
@@ -137,20 +148,35 @@ export class LevelScene extends Phaser.Scene {
   private edgePulses: EdgePulse[] = []
   private diagramLayout!: DiagramLayout
   private warehouseLayout: WarehouseCardLayoutItem[] = []
-  private mazeLayout: MazeLayout = { walls: [], turboPads: [], drones: [], tierLabel: '' }
+  private mazeLayout: MazeLayout = { walls: [], turboPads: [], asteroids: [], tierLabel: '' }
   private laserVisuals: Array<{
     wall: MazeWallRect
     beam: Phaser.GameObjects.Rectangle
     core: Phaser.GameObjects.Rectangle
   }> = []
-  private turboVisuals: Array<{ pad: TurboPadItem; chevron: Phaser.GameObjects.Text }> = []
-  private droneVisuals: Array<{ def: PatrolDroneItem; container: Phaser.GameObjects.Container; x: number; y: number }> = []
+  private turboVisuals: Array<{ pad: TurboPadItem; chevrons: Phaser.GameObjects.Graphics[] }> = []
+  private asteroidVisuals: Array<{
+    def: PatrolAsteroidItem
+    sprite: Phaser.GameObjects.Image
+    ring: Phaser.GameObjects.Arc
+    x: number
+    y: number
+  }> = []
   private turboTimerMs = 0
   private laserBlockedCooldownMs = 0
-  private droneHitCooldownMs = 0
+  private asteroidHitCooldownMs = 0
   private knockbackVx = 0
   private knockbackVy = 0
   private knockbackTimerMs = 0
+  private knockbackDurationMs = 430
+
+  private playerHp = PLAYER_MAX_HP
+  private invulnTimerMs = 0
+  private speedBootsActive = false
+  private bootTrailTimerMs = 0
+  private defeatedEmitted = false
+  private hpBarFill!: Phaser.GameObjects.Rectangle
+  private bootBadge!: Phaser.GameObjects.Image
 
   private playerContainer!: Phaser.GameObjects.Container
   private playerSprite!: Phaser.GameObjects.Image
@@ -183,6 +209,8 @@ export class LevelScene extends Phaser.Scene {
 
   private hintOrbManager: HintOrbManager | null = null
   private antiManager: AntiCharacterManager | null = null
+  private shootingStarManager: ShootingStarManager | null = null
+  private powerUpManager: PowerUpManager | null = null
 
   private heldCard: CardState | null = null
   private placements: Record<string, string> = {}
@@ -317,11 +345,15 @@ export class LevelScene extends Phaser.Scene {
     this.remotePlayers.clear()
     this.laserVisuals = []
     this.turboVisuals = []
-    this.droneVisuals = []
+    this.asteroidVisuals = []
     this.antiManager?.destroy()
     this.antiManager = null
     this.hintOrbManager?.destroyAll()
     this.hintOrbManager = null
+    this.shootingStarManager?.destroyAll()
+    this.shootingStarManager = null
+    this.powerUpManager?.destroyAll()
+    this.powerUpManager = null
     gameAudio.stopLevelMusic()
     gameAudio.setMusicSpeed(1)
     gameAudio.setLevelTrack(null)
@@ -349,13 +381,19 @@ export class LevelScene extends Phaser.Scene {
     this.edgePulses = []
     this.laserVisuals = []
     this.turboVisuals = []
-    this.droneVisuals = []
+    this.asteroidVisuals = []
     this.turboTimerMs = 0
     this.laserBlockedCooldownMs = 0
-    this.droneHitCooldownMs = 0
+    this.asteroidHitCooldownMs = 0
     this.knockbackVx = 0
     this.knockbackVy = 0
     this.knockbackTimerMs = 0
+    this.knockbackDurationMs = 430
+    this.playerHp = PLAYER_MAX_HP
+    this.invulnTimerMs = 0
+    this.speedBootsActive = false
+    this.bootTrailTimerMs = 0
+    this.defeatedEmitted = false
     this.heldCard = null
     this.placements = {}
     this.placeProgress = 0
@@ -368,6 +406,10 @@ export class LevelScene extends Phaser.Scene {
     this.playerCaughtEmitted = false
     this.antiManager?.destroy()
     this.antiManager = null
+    this.shootingStarManager?.destroyAll()
+    this.shootingStarManager = null
+    this.powerUpManager?.destroyAll()
+    this.powerUpManager = null
     gameAudio.stopTitleAmbience()
     gameAudio.stopMapAdventureMusic()
     gameAudio.setMusicSpeed(1)
@@ -416,6 +458,8 @@ export class LevelScene extends Phaser.Scene {
       unlocked,
       this.mazeLayout.walls,
     )
+    this.shootingStarManager = new ShootingStarManager(this, this.levelPublic.order, this.levelPublic.difficulty)
+    this.powerUpManager = new PowerUpManager(this, this.mazeLayout.walls)
 
     if (this.coopContext) {
       for (const hint of this.coopContext.initialHints) {
@@ -464,6 +508,12 @@ export class LevelScene extends Phaser.Scene {
     }
 
     gameEvents.emit('SLOTS_UPDATED', { filled: Object.keys(this.placements).length, total: this.levelPublic.slots.length })
+    gameEvents.emit('PLAYER_HEALTH_UPDATED', {
+      hp: this.playerHp,
+      maxHp: PLAYER_MAX_HP,
+      source: 'reset',
+      speedBootsActive: this.speedBootsActive,
+    })
     gameEvents.emit('LEVEL_TIMER_TICK', {
       elapsed: initialElapsedSec,
       remaining: initialRemainingSec,
@@ -845,23 +895,43 @@ export class LevelScene extends Phaser.Scene {
   private drawMaze(): void {
     this.mazeLayout = computeMazeLayout(this.levelPublic, this.diagramLayout, this.warehouseLayout)
 
-    // Zonas Turbo esmeralda en corredores clave
+    // Zonas Turbo neón arcade (pistas con chevrones luminosos animados)
     for (const pad of this.mazeLayout.turboPads) {
       const cx = pad.rect.x + pad.rect.w / 2
       const cy = pad.rect.y + pad.rect.h / 2
-      this.add.rectangle(cx, cy, pad.rect.w, pad.rect.h, 0x0b3a32, 0.92).setStrokeStyle(2, 0x38e59d).setDepth(12)
-      const symbol = pad.dirX > 0 ? '>>' : pad.dirX < 0 ? '<<' : pad.dirY < 0 ? '^^' : 'vv'
-      const chevron = this.add
-        .text(cx, cy, symbol, {
-          fontFamily: 'Space Mono, monospace',
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: '#38e59d',
-        })
-        .setResolution(2)
-        .setOrigin(0.5, 0.5)
-        .setDepth(13)
-      this.turboVisuals.push({ pad, chevron })
+      const isHoriz = pad.dirX !== 0
+
+      // Marco metálico + rieles laterales cian + pista oscura interna
+      this.add.rectangle(cx + 1, cy + 2, pad.rect.w + 4, pad.rect.h + 4, 0x06040d, 0.85).setDepth(11)
+      this.add
+        .rectangle(cx, cy, pad.rect.w, pad.rect.h, 0x0b1729, 0.96)
+        .setStrokeStyle(2, 0x38bdf8)
+        .setDepth(12)
+      this.add
+        .rectangle(cx, cy, pad.rect.w - 6, pad.rect.h - 6, 0x0e332c, 0.9)
+        .setStrokeStyle(1, 0x38e59d, 0.55)
+        .setDepth(12)
+
+      // 3 chevrones vectoriales orientados en la dirección exacta del impulso
+      const chevrons: Phaser.GameObjects.Graphics[] = []
+      const angle = Math.atan2(pad.dirY, pad.dirX)
+      const spacing = isHoriz ? Math.min(18, Math.floor(pad.rect.w / 3.6)) : Math.min(16, Math.floor(pad.rect.h / 3.6))
+
+      for (let idx = -1; idx <= 1; idx++) {
+        const g = this.add.graphics().setDepth(13)
+        const ox = cx + pad.dirX * idx * spacing
+        const oy = cy + pad.dirY * idx * spacing
+        g.setPosition(ox, oy)
+        g.setRotation(angle)
+        g.lineStyle(3, 0x38e59d, 1)
+        g.beginPath()
+        g.moveTo(-5, -7)
+        g.lineTo(4, 0)
+        g.lineTo(-5, 7)
+        g.strokePath()
+        chevrons.push(g)
+      }
+      this.turboVisuals.push({ pad, chevrons })
     }
 
     // Muros mamparo y compuertas láser temporizadas
@@ -924,26 +994,20 @@ export class LevelScene extends Phaser.Scene {
       }
     }
 
-    // Drones Firewall patrullando sectores 6–10
-    for (const def of this.mazeLayout.drones) {
-      const startY = (def.minY + def.maxY) / 2
-      const halo = this.add.circle(0, 0, def.radius + 5, 0xff3b6b, 0.14).setStrokeStyle(1.5, 0xff3b6b, 0.65)
-      const hull = this.add.rectangle(0, 0, 20, 20, 0x241e3b).setStrokeStyle(2, 0xff6b2b)
-      hull.setRotation(Math.PI / 4)
-      const visor = this.add.rectangle(0, 0, 10, 4, 0xffd166)
-      const tag = this.add
-        .text(0, -19, 'FW', {
-          fontFamily: 'Space Mono, monospace',
-          fontSize: '8.5px',
-          fontStyle: 'bold',
-          color: '#ff6b2b',
-          stroke: '#090612',
-          strokeThickness: 3,
-        })
-        .setResolution(2)
-        .setOrigin(0.5, 1)
-      const container = this.add.container(def.x, startY, [halo, hull, visor, tag]).setDepth(56)
-      this.droneVisuals.push({ def, container, x: def.x, y: startY })
+    // Asteroides móviles rotatorios (bajan vida y empujan lejos al colisionar)
+    for (const def of this.mazeLayout.asteroids) {
+      const startX = (def.x1 + def.x2) / 2
+      const startY = (def.y1 + def.y2) / 2
+      const guide = this.add.graphics().setDepth(10)
+      guide.lineStyle(1, 0xff6b2b, 0.2)
+      guide.lineBetween(def.x1, def.y1, def.x2, def.y2)
+
+      const ring = this.add
+        .circle(startX, startY, def.radius + 5, 0xff6b2b, 0.1)
+        .setStrokeStyle(1.5, 0xff6b2b, 0.55)
+        .setDepth(55)
+      const sprite = this.add.image(startX, startY, 'asteroid').setScale(1.25).setDepth(57)
+      this.asteroidVisuals.push({ def, sprite, ring, x: startX, y: startY })
     }
   }
 
@@ -1010,6 +1074,12 @@ export class LevelScene extends Phaser.Scene {
     this.playerAura = this.add.circle(0, 0, 52, 0xf7f0e1, 0.05).setStrokeStyle(1, 0xffd166, 0.25)
     this.playerRing = this.add.image(0, 18, 'player-ring')
     this.playerSprite = this.add.image(0, 0, `char-${this.activeSkin}-0`).setScale(1.55)
+    this.bootBadge = this.add.image(20, 14, 'powerup-boot').setScale(0.75).setVisible(false)
+
+    // Micro barra de vida sobre el nombre del piloto
+    const hpBg = this.add.rectangle(0, -54, 44, 6, 0x090612, 0.95).setStrokeStyle(1, 0x4c3f75)
+    this.hpBarFill = this.add.rectangle(-21, -54, 42, 4, 0x38e59d).setOrigin(0, 0.5)
+
     this.playerNameText = this.add
       .text(0, -32, profile.nickname, {
         fontFamily: FONT_UI,
@@ -1040,6 +1110,9 @@ export class LevelScene extends Phaser.Scene {
         this.playerAura,
         this.playerRing,
         this.playerSprite,
+        this.bootBadge,
+        hpBg,
+        this.hpBarFill,
         this.playerNameText,
         this.localPingBubble,
       ])
@@ -1101,6 +1174,7 @@ export class LevelScene extends Phaser.Scene {
 
     this.movePlayer(delta)
     this.updateMazeElements(delta, time)
+    this.updateDynamicEntities(delta, time)
     this.updateTimer(delta)
     this.handleInteraction(delta)
     this.handleCoopPings()
@@ -1116,7 +1190,7 @@ export class LevelScene extends Phaser.Scene {
       this.heldCard?.serviceId ?? null,
     )
 
-    if (!this.isDeploying && !this.playerCaughtEmitted && this.antiManager?.isActive()) {
+    if (!this.isDeploying && !this.playerCaughtEmitted && !this.defeatedEmitted && this.antiManager?.isActive()) {
       const caughtBy = this.antiManager.update(delta, time, this.playerContainer.x, this.playerContainer.y)
       if (caughtBy) {
         this.playerCaughtEmitted = true
@@ -1132,6 +1206,139 @@ export class LevelScene extends Phaser.Scene {
           elapsedSec: Math.floor(this.elapsed),
         })
       }
+    }
+  }
+
+  private showFloatingText(x: number, y: number, label: string, color: string): void {
+    if (!this.isAlive()) return
+    const txt = this.add
+      .text(x, y - 22, label, {
+        fontFamily: 'Space Mono, monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#090612',
+        strokeThickness: 4,
+      })
+      .setResolution(2)
+      .setOrigin(0.5, 1)
+      .setDepth(97)
+    this.tweens.add({
+      targets: txt,
+      y: y - 58,
+      alpha: 0,
+      duration: 780,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    })
+  }
+
+  private syncPlayerHealthVisuals(delta?: number, source?: DamageSource | 'potion' | 'reset'): void {
+    const ratio = Math.max(0, Math.min(1, this.playerHp / PLAYER_MAX_HP))
+    const barColor = ratio > 0.6 ? 0x38e59d : ratio > 0.3 ? 0xffd166 : 0xff3b6b
+    this.hpBarFill.setDisplaySize(Math.max(0, Math.round(42 * ratio)), 4)
+    this.hpBarFill.setFillStyle(barColor)
+    this.bootBadge.setVisible(this.speedBootsActive)
+    gameEvents.emit('PLAYER_HEALTH_UPDATED', {
+      hp: this.playerHp,
+      maxHp: PLAYER_MAX_HP,
+      delta,
+      source,
+      speedBootsActive: this.speedBootsActive,
+    })
+  }
+
+  private damagePlayer(amount: number, source: DamageSource, knockVx: number, knockVy: number, knockMs: number): void {
+    if (this.invulnTimerMs > 0 || this.defeatedEmitted || this.isDeploying) return
+
+    this.invulnTimerMs = PLAYER_INVULN_MS
+    this.knockbackVx = knockVx
+    this.knockbackVy = knockVy
+    this.knockbackDurationMs = knockMs
+    this.knockbackTimerMs = knockMs
+
+    const res = applyDamage(this.playerHp, amount)
+    const taken = this.playerHp - res.hp
+    this.playerHp = res.hp
+
+    if (source === 'asteroid' && this.speedBootsActive) {
+      this.speedBootsActive = false
+      this.emitPrompt(`☄️ ¡Asteroide! −${taken} HP y perdiste las Botas Veloces`)
+    } else if (source === 'asteroid') {
+      this.emitPrompt(`☄️ ¡Impacto de asteroide! −${taken} HP`)
+    } else if (source === 'shooting-star') {
+      this.emitPrompt(`🌠 ¡Estrella fugaz! −${taken} HP`)
+    } else {
+      this.emitPrompt(`⚡ ¡Compuerta láser cerrada! −${taken} HP`)
+    }
+
+    if (source === 'asteroid') gameAudio.playAsteroidHit()
+    else if (source === 'shooting-star') gameAudio.playMeteorHit()
+    else gameAudio.playLaserBlocked()
+
+    this.cameras.main.shake(source === 'asteroid' ? 180 : 120, source === 'asteroid' ? 0.006 : 0.004)
+    this.spawnSparkles(this.playerContainer.x, this.playerContainer.y, source === 'shooting-star' ? 0xffd166 : 0xff3b6b)
+    this.showFloatingText(this.playerContainer.x, this.playerContainer.y, `-${taken} HP`, '#ff3b6b')
+    this.syncPlayerHealthVisuals(-taken, source)
+
+    if (res.defeated) {
+      this.defeatedEmitted = true
+      this.inputPaused = true
+      gameAudio.setMusicSpeed(1)
+      gameAudio.stopLevelMusic()
+      gameAudio.playPlayerCaught()
+      gameEvents.emit('PLAYER_DEFEATED', {
+        levelId: this.levelPublic.id,
+        source,
+        elapsedSec: Math.floor(this.elapsed),
+      })
+    }
+  }
+
+  private updateDynamicEntities(delta: number, time: number): void {
+    if (this.invulnTimerMs > 0) {
+      this.invulnTimerMs = Math.max(0, this.invulnTimerMs - delta)
+      const visible = Math.floor(time / 85) % 2 === 0
+      this.playerSprite.setAlpha(visible ? 1 : 0.38)
+    } else if (this.playerSprite.alpha !== 1) {
+      this.playerSprite.setAlpha(1)
+    }
+
+    const px = this.playerContainer.x
+    const py = this.playerContainer.y
+
+    if (!this.isDeploying && !this.defeatedEmitted) {
+      const starHit = this.shootingStarManager?.update(delta, time, px, py) ?? null
+      if (starHit) {
+        const len = Math.max(1, Math.hypot(starHit.vx, starHit.vy))
+        this.damagePlayer(
+          DAMAGE_SHOOTING_STAR,
+          'shooting-star',
+          (starHit.vx / len) * 460,
+          (starHit.vy / len) * 460,
+          290,
+        )
+      }
+    }
+
+    const pickedPowerUp = this.powerUpManager?.update(delta, time, px, py, this.playerHp, this.speedBootsActive) ?? null
+    if (pickedPowerUp === 'boot') {
+      this.speedBootsActive = true
+      gameAudio.playBootPickup()
+      this.showFloatingText(px, py, '¡BOTAS VELOCES!', '#38bdf8')
+      this.emitPrompt('👟 ¡Botas Veloces activadas! Mantienes velocidad extra hasta chocar con un asteroide')
+      this.syncPlayerHealthVisuals(0, 'reset')
+    } else if (pickedPowerUp === 'potion') {
+      const healRes = applyHeal(this.playerHp, HEAL_POTION_AMOUNT)
+      this.playerHp = healRes.hp
+      gameAudio.playPotionHeal()
+      this.showFloatingText(px, py, healRes.healed > 0 ? `+${healRes.healed} HP` : 'ENERGÍA MAX', '#38e59d')
+      this.emitPrompt(
+        healRes.healed > 0
+          ? `🧪 ¡Pócima de vida! +${healRes.healed} HP recuperados`
+          : '🧪 ¡Pócima recogida! Barra de energía al 100%',
+      )
+      this.syncPlayerHealthVisuals(healRes.healed, 'potion')
     }
   }
 
@@ -1163,7 +1370,10 @@ export class LevelScene extends Phaser.Scene {
 
   private updateMazeElements(delta: number, time: number): void {
     if (this.laserBlockedCooldownMs > 0) this.laserBlockedCooldownMs -= delta
-    if (this.droneHitCooldownMs > 0) this.droneHitCooldownMs -= delta
+    if (this.asteroidHitCooldownMs > 0) this.asteroidHitCooldownMs -= delta
+
+    const px = this.playerContainer.x
+    const py = this.playerContainer.y
 
     // Estado visual de compuertas láser (sincronizado por reloj de misión)
     for (const lv of this.laserVisuals) {
@@ -1179,40 +1389,48 @@ export class LevelScene extends Phaser.Scene {
         const pulse = 0.72 + Math.sin(time * 0.025) * 0.16
         lv.beam.setFillStyle(0xff3b6b, pulse)
         lv.core.setFillStyle(0xf7f0e1, 0.9)
+
+        // Si el láser se cierra sobre el jugador, expulsarlo y descontar vida
+        if (!this.isDeploying && circleIntersectsRect(px, py, PLAYER_RADIUS, lv.wall.rect)) {
+          const wallCenterX = lv.wall.rect.x + lv.wall.rect.w / 2
+          const pushDirX = px < wallCenterX ? -1 : 1
+          this.playerContainer.x = Phaser.Math.Clamp(
+            wallCenterX + pushDirX * (lv.wall.rect.w / 2 + PLAYER_RADIUS + 8),
+            28,
+            WORLD.width - 28,
+          )
+          this.damagePlayer(DAMAGE_LASER_GATE, 'laser', pushDirX * 440, 0, 260)
+        }
       }
     }
 
-    // Pulso visual en Turbo Pads
+    // Onda secuencial neón en Zonas Turbo arcade
+    const waveIdx = Math.floor(time / 135) % 3
     for (const tv of this.turboVisuals) {
-      const bob = Math.sin(time * 0.012) * 2
-      tv.chevron.setPosition(
-        tv.pad.rect.x + tv.pad.rect.w / 2 + tv.pad.dirX * bob,
-        tv.pad.rect.y + tv.pad.rect.h / 2 + tv.pad.dirY * bob,
-      )
+      tv.chevrons.forEach((g, idx) => {
+        const active = idx === waveIdx
+        const next = idx === (waveIdx + 1) % 3
+        g.setAlpha(active ? 1 : next ? 0.62 : 0.28)
+        g.setScale(active ? 1.18 : 1.0)
+      })
     }
 
-    // Patrulla de drones Firewall (sectores 6–10)
-    const px = this.playerContainer.x
-    const py = this.playerContainer.y
-    for (const dv of this.droneVisuals) {
-      const midY = (dv.def.minY + dv.def.maxY) / 2
-      const amp = (dv.def.maxY - dv.def.minY) / 2
-      dv.y = midY + Math.sin(this.elapsed * dv.def.speed + dv.def.phase) * amp
-      dv.container.setPosition(dv.x, dv.y)
+    // Asteroides móviles rotatorios
+    for (const av of this.asteroidVisuals) {
+      const t = 0.5 + 0.5 * Math.sin(this.elapsed * av.def.speed + av.def.phase)
+      av.x = av.def.x1 + (av.def.x2 - av.def.x1) * t
+      av.y = av.def.y1 + (av.def.y2 - av.def.y1) * t
+      av.sprite.setPosition(av.x, av.y)
+      av.sprite.rotation += delta * 0.0024
+      av.ring.setPosition(av.x, av.y)
 
-      if (this.droneHitCooldownMs <= 0 && !this.isDeploying) {
-        const dist = Math.hypot(px - dv.x, py - dv.y)
-        if (dist <= PLAYER_RADIUS + dv.def.radius + 2) {
-          this.droneHitCooldownMs = 1_100
-          const nx = dist > 0.1 ? (px - dv.x) / dist : -1
-          const ny = dist > 0.1 ? (py - dv.y) / dist : 0
-          this.knockbackVx = nx * 310
-          this.knockbackVy = ny * 310
-          this.knockbackTimerMs = 260
-          gameAudio.playDroneZap()
-          this.cameras.main.shake(95, 0.003)
-          this.spawnSparkles(px, py, 0xff6b2b)
-          this.emitPrompt('⚡ ¡Dron Firewall! Retroceso ligero — cruza cuando despeje el pasillo')
+      if (this.asteroidHitCooldownMs <= 0 && !this.isDeploying && !this.defeatedEmitted) {
+        const dist = Math.hypot(px - av.x, py - av.y)
+        if (dist <= PLAYER_RADIUS + av.def.radius + 2) {
+          this.asteroidHitCooldownMs = 950
+          const nx = dist > 0.1 ? (px - av.x) / dist : -1
+          const ny = dist > 0.1 ? (py - av.y) / dist : 0
+          this.damagePlayer(DAMAGE_ASTEROID, 'asteroid', nx * 690, ny * 690, 430)
         }
       }
     }
@@ -1251,19 +1469,39 @@ export class LevelScene extends Phaser.Scene {
 
     if (this.turboTimerMs > 0) {
       this.turboTimerMs = Math.max(0, this.turboTimerMs - delta)
-      this.playerAura.setStrokeStyle(2, 0x38e59d, 0.7)
+      this.playerAura.setStrokeStyle(2, 0x38e59d, 0.72)
+    } else if (this.speedBootsActive) {
+      this.playerAura.setStrokeStyle(2, 0x38bdf8, 0.65)
     } else {
       this.playerAura.setStrokeStyle(1, 0xffd166, 0.25)
     }
 
-    const activeSpeed = SPEED * (this.turboTimerMs > 0 ? 1.45 : 1)
+    const bootMult = this.speedBootsActive ? 1.4 : 1
+    const padMult = this.turboTimerMs > 0 ? 1.32 : 1
+    const activeSpeed = SPEED * Math.min(1.75, bootMult * padMult)
     let moveStepX = (vx * activeSpeed * delta) / 1000
     let moveStepY = (vy * activeSpeed * delta) / 1000
 
+    if (this.speedBootsActive && (vx !== 0 || vy !== 0)) {
+      this.bootTrailTimerMs -= delta
+      if (this.bootTrailTimerMs <= 0) {
+        this.bootTrailTimerMs = 115
+        const dot = this.add.circle(this.playerContainer.x, this.playerContainer.y + 14, 3, 0x38bdf8, 0.65).setDepth(54)
+        this.tweens.add({
+          targets: dot,
+          alpha: 0,
+          scale: 0.2,
+          duration: 240,
+          onComplete: () => dot.destroy(),
+        })
+      }
+    }
+
     if (this.knockbackTimerMs > 0) {
       this.knockbackTimerMs = Math.max(0, this.knockbackTimerMs - delta)
-      moveStepX += (this.knockbackVx * delta) / 1000
-      moveStepY += (this.knockbackVy * delta) / 1000
+      const decay = Math.max(0.25, this.knockbackTimerMs / Math.max(1, this.knockbackDurationMs))
+      moveStepX = (this.knockbackVx * decay * delta) / 1000 + moveStepX * 0.2
+      moveStepY = (this.knockbackVy * decay * delta) / 1000 + moveStepY * 0.2
     }
 
     this.localVx = vx
@@ -1279,8 +1517,8 @@ export class LevelScene extends Phaser.Scene {
       curX = targetX
     } else if (colX.hitLaser && this.laserBlockedCooldownMs <= 0) {
       this.laserBlockedCooldownMs = 650
-      gameAudio.playLaserBlocked()
-      this.spawnSparkles(curX, curY, 0xff3b6b)
+      const dirX = Math.sign(curX - targetX) || -1
+      this.damagePlayer(DAMAGE_LASER_GATE, 'laser', dirX * 420, 0, 240)
     }
 
     const colY = this.collidesWithMaze(curX, targetY)
@@ -1288,8 +1526,8 @@ export class LevelScene extends Phaser.Scene {
       curY = targetY
     } else if (colY.hitLaser && this.laserBlockedCooldownMs <= 0) {
       this.laserBlockedCooldownMs = 650
-      gameAudio.playLaserBlocked()
-      this.spawnSparkles(curX, curY, 0xff3b6b)
+      const dirY = Math.sign(curY - targetY) || -1
+      this.damagePlayer(DAMAGE_LASER_GATE, 'laser', 0, dirY * 420, 240)
     }
 
     this.playerContainer.x = curX
@@ -1309,7 +1547,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private updateTimer(delta: number): void {
-    if (this.isDeploying || this.timeExpiredEmitted || this.playerCaughtEmitted) return
+    if (this.isDeploying || this.timeExpiredEmitted || this.playerCaughtEmitted || this.defeatedEmitted) return
     this.elapsed = advanceClock(this.elapsed, delta / 1000, this.hurryUpTriggered)
 
     if (!this.hurryUpTriggered && shouldTriggerHurryUp(this.elapsed, this.timeLimit)) {

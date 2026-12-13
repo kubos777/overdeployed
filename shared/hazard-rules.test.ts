@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   ANTI_CHAR_REMAINING_SEC,
+  HEAL_POTION_AMOUNT,
   HURRY_UP_ELAPSED_SEC,
   HURRY_UP_SPEED_MULTIPLIER,
+  PLAYER_MAX_HP,
   advanceClock,
+  applyDamage,
+  applyHeal,
   computeRoomClockFromStart,
   pickFurthestCorner,
   shouldSpawnAntiCharacter,
@@ -79,5 +83,15 @@ describe('hazard-rules', () => {
     // Fecha inválida / futura
     expect(computeRoomClockFromStart('not-a-date', startMs, 180).elapsed).toBe(0)
     expect(computeRoomClockFromStart('2026-12-13T00:00:00Z', startMs - 5_000, 180).elapsed).toBe(0)
+  })
+
+  it('aplica daño y curación respetando límites de salud [0..100]', () => {
+    expect(applyDamage(PLAYER_MAX_HP, 25)).toEqual({ hp: 75, defeated: false })
+    expect(applyDamage(15, 25)).toEqual({ hp: 0, defeated: true })
+    expect(applyDamage(50, -10)).toEqual({ hp: 50, defeated: false })
+
+    expect(applyHeal(40, HEAL_POTION_AMOUNT)).toEqual({ hp: 75, healed: 35 })
+    expect(applyHeal(85, HEAL_POTION_AMOUNT)).toEqual({ hp: 100, healed: 15 })
+    expect(applyHeal(100, HEAL_POTION_AMOUNT)).toEqual({ hp: 100, healed: 0 })
   })
 })

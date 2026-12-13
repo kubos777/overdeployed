@@ -1,4 +1,5 @@
 import type { CoopEvent, CoopMember, CoopSharedHint } from '../../shared/coop-protocol'
+import type { DamageSource } from '../../shared/hazard-rules'
 import type { LevelPublic } from '../../shared/level-spec'
 
 export interface CoopRegistryContext {
@@ -51,6 +52,14 @@ export type GameEventMap = {
   HURRY_UP_TRIGGERED: { levelId: string; speedMultiplier: number }
   ANTI_CHARACTER_SPAWNED: { levelId: string; skin: string }
   PLAYER_CAUGHT: { levelId: string; caughtBy: 'anti-character' | 'spirit'; elapsedSec: number }
+  PLAYER_HEALTH_UPDATED: {
+    hp: number
+    maxHp: number
+    delta?: number
+    source?: DamageSource | 'potion' | 'reset'
+    speedBootsActive: boolean
+  }
+  PLAYER_DEFEATED: { levelId: string; source: DamageSource; elapsedSec: number }
   SLOTS_UPDATED: { filled: number; total: number }
   HINT_COLLECTED: { hintId: string; serviceId: string; text: string }
   ACTION_PROMPT: { text: string }

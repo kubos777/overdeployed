@@ -2,6 +2,32 @@ export const HURRY_UP_ELAPSED_SEC = 90
 export const HURRY_UP_SPEED_MULTIPLIER = 1.5
 export const ANTI_CHAR_REMAINING_SEC = 60
 
+export const PLAYER_MAX_HP = 100
+export const DAMAGE_LASER_GATE = 15
+export const DAMAGE_ASTEROID = 25
+export const DAMAGE_SHOOTING_STAR = 20
+export const HEAL_POTION_AMOUNT = 35
+export const PLAYER_INVULN_MS = 1_200
+
+export type DamageSource = 'laser' | 'asteroid' | 'shooting-star'
+
+export function applyDamage(currentHp: number, amount: number): { hp: number; defeated: boolean } {
+  const safeAmount = Math.max(0, amount)
+  const hp = Math.max(0, Math.min(PLAYER_MAX_HP, Math.round(currentHp - safeAmount)))
+  return { hp, defeated: hp <= 0 }
+}
+
+export function applyHeal(
+  currentHp: number,
+  amount: number,
+  maxHp = PLAYER_MAX_HP,
+): { hp: number; healed: number } {
+  const safeCurrent = Math.max(0, Math.min(maxHp, currentHp))
+  const safeAmount = Math.max(0, amount)
+  const hp = Math.min(maxHp, Math.round(safeCurrent + safeAmount))
+  return { hp, healed: Math.max(0, hp - safeCurrent) }
+}
+
 export interface ArenaBounds {
   minX: number
   maxX: number
