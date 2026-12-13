@@ -14,6 +14,7 @@ import { getGameApi } from './data/api'
 import { getCoopService } from './data/coop'
 import { PUBLIC_LEVELS } from './data/generated-public-levels'
 import { GAME_CONFIG } from './game/config'
+import { gameAudio } from './game/audio'
 import { gameEvents, type CoopRegistryContext, type DeployResultPayload } from './game/events'
 import { AuthGate } from './ui/AuthGate'
 import { CharacterEditor } from './ui/CharacterEditor'
@@ -24,9 +25,10 @@ import { Hud } from './ui/Hud'
 import { Leaderboard } from './ui/Leaderboard'
 import { LevelMap } from './ui/LevelMap'
 import { MissionBriefingModal } from './ui/MissionBriefingModal'
+import { StartScreen } from './ui/StartScreen'
 import type { LevelProgressData, PlayerProfileData } from './ui/types'
 
-type AppView = 'loading' | 'character-editor' | 'level-map' | 'playing'
+type AppView = 'loading' | 'start-screen' | 'character-editor' | 'level-map' | 'playing'
 
 interface GameShellProps {
   userId: string
@@ -52,6 +54,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const [showLeaderboard, setShowLeaderboard] = useState(false)
   const [showBriefing, setShowBriefing] = useState(false)
   const [showCoopModal, setShowCoopModal] = useState(false)
+  const [coopInitialTab, setCoopInitialTab] = useState<'create' | 'join'>('create')
   const [coopRoom, setCoopRoom] = useState<CoopRoomState | null>(null)
   const [coopBusy, setCoopBusy] = useState(false)
   const [coopError, setCoopError] = useState<string | null>(null)
@@ -75,6 +78,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const coopRoomRef = useRef<CoopRoomState | null>(null)
   const activeLevelRef = useRef<LevelPublic | null>(null)
   const lastStartedAtRef = useRef<string | null>(null)
+  const editorReturnViewRef = useRef<'start-screen' | 'level-map'>('start-screen')
 
   useEffect(() => {
     coopRoomRef.current = coopRoom
@@ -88,9 +92,22 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
     const [loadedProfile, loadedProgress] = await Promise.all([api.getProfile(), api.listProgress()])
     setProfile(loadedProfile)
     setProgress(loadedProgress)
-    setView(loadedProfile ? 'level-map' : 'character-editor')
-    if (loadedProfile && inviteCode && !coopRoomRef.current) {
-      setShowCoopModal(true)
+    if (!loadedProfile) {
+      setView('character-editor')
+      return
+    }
+    const hasUrlParams = typeof window !== 'undefined' && window.location.search.length > 1
+    const rawPath = typeof window !== 'undefined' ? window.location.pathname : '/'
+    const hasExtraEndpoint = rawPath !== '/' && rawPath !== '/index.html'
+
+    if (hasUrlParams || hasExtraEndpoint) {
+      setView('level-map')
+      if (inviteCode && !coopRoomRef.current) {
+        setCoopInitialTab('join')
+        setShowCoopModal(true)
+      }
+    } else {
+      setView('start-screen')
     }
   }, [api, inviteCode])
 
@@ -167,6 +184,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
   const startLevel = useCallback(
     (level: LevelPublic, options?: { skipBriefing?: boolean }) => {
       if (!profile) return
+      gameAudio.stopTitleAmbience()
       setActiveLevel(level)
       setFailedDeploys(0)
       setDeployPending(false)
@@ -453,7 +471,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
       const saved = await api.saveProfile(input)
       setProfile(saved)
       gameEvents.emit('PLAYER_PROFILE_UPDATED', input)
-      setView('level-map')
+      setView(editorReturnViewRef.current)
     } finally {
       setSavingProfile(false)
     }
@@ -605,6 +623,35 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
 
   return (
     <>
+      {view === 'start-screen' && profile && (
+        <StartScreen
+          profile={profile}
+          levels={PUBLIC_LEVELS}
+          progress={progress}
+          onContinue={() => setView('level-map')}
+          onNewGame={() => {
+            const first = PUBLIC_LEVELS[0]
+            if (first) startLevel(first)
+          }}
+          onCreateRoom={() => {
+            setCoopError(null)
+            setCoopInitialTab('create')
+            setShowCoopModal(true)
+          }}
+          onJoinTeam={() => {
+            setCoopError(null)
+            setCoopInitialTab('join')
+            setShowCoopModal(true)
+          }}
+          onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onEditCharacter={() => {
+            editorReturnViewRef.current = 'start-screen'
+            setView('character-editor')
+          }}
+          onSignOut={onSignOut}
+        />
+      )}
+
       {view === 'character-editor' && (
         <CharacterEditor
           initialNickname={profile?.nickname ?? ''}
@@ -612,7 +659,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           initialSkin={profile?.skin}
           saving={savingProfile}
           onSave={handleSaveProfile}
-          onCancel={profile ? () => setView('level-map') : undefined}
+          onCancel={profile ? () => setView(editorReturnViewRef.current) : undefined}
         />
       )}
 
@@ -627,13 +674,18 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           coopMemberCount={coopRoom?.members.length ?? 0}
           onSelectLevel={startLevel}
           onGenerateAiLevel={handleGenerateAiLevel}
+          onBackToStart={() => setView('start-screen')}
           onOpenCoop={() => {
             setCoopError(null)
+            setCoopInitialTab('create')
             setShowCoopModal(true)
           }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           onOpenHints={() => setShowHints(true)}
-          onEditCharacter={() => setView('character-editor')}
+          onEditCharacter={() => {
+            editorReturnViewRef.current = 'level-map'
+            setView('character-editor')
+          }}
           onSignOut={onSignOut}
         />
       )}
@@ -766,6 +818,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
           progress={progress}
           localUserId={profile.userId}
           room={coopRoom}
+          initialTab={coopInitialTab}
           initialCode={inviteCode}
           busy={coopBusy}
           error={coopError}

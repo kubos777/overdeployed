@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { MAX_DEPLOY_ATTEMPTS } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import type { DeployResultPayload } from '../game/events'
+import { PixelIcon } from './PixelIcons'
 import { RocketDeployCinema, type RocketCinemaPhase } from './RocketDeployCinema'
 
 interface DeployResultModalProps {
@@ -70,6 +71,10 @@ export function DeployResultModal({
           style={{
             margin: '0 0 14px',
             fontSize: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
             color: pending
               ? 'var(--gold)'
               : passed
@@ -79,38 +84,56 @@ export function DeployResultModal({
                 : 'var(--coral)',
           }}
         >
-          {pending
-            ? '🚀 DESPLEGANDO A LA LUNA...'
-            : caughtBy === 'anti-character'
-              ? '💀 ¡ATRAPADO POR EL ANTI-PILOTO!'
-              : caughtBy === 'spirit'
-                ? '👻 ¡ATRAPADO POR UN ESPÍRITU!'
-                : timedOut
-                  ? '⏰ TIEMPO AGOTADO'
-                  : passed
-                    ? result?.stars === 3
-                      ? '🌕 ¡DEPLOY PERFECTO!'
-                      : '🌑 ¡ATERRIZAJE FORZOSO!'
-                    : '💥 DEPLOY FALLIDO'}
+          <PixelIcon
+            name={
+              pending
+                ? 'rocket'
+                : caughtBy === 'anti-character'
+                  ? 'skull'
+                  : caughtBy === 'spirit'
+                    ? 'ghost'
+                    : timedOut
+                      ? 'clock'
+                      : passed
+                        ? 'moon'
+                        : 'bolt'
+            }
+            size={18}
+          />
+          <span>
+            {pending
+              ? 'DESPLEGANDO A LA LUNA...'
+              : caughtBy === 'anti-character'
+                ? '¡ATRAPADO POR EL ANTI-PILOTO!'
+                : caughtBy === 'spirit'
+                  ? '¡ATRAPADO POR UN ESPÍRITU!'
+                  : timedOut
+                    ? 'TIEMPO AGOTADO'
+                    : passed
+                      ? result?.stars === 3
+                        ? '¡DEPLOY PERFECTO!'
+                        : '¡ATERRIZAJE FORZOSO!'
+                      : 'DEPLOY FALLIDO'}
+          </span>
         </h2>
 
         <RocketDeployCinema phase={cinemaPhase} />
 
         {!pending && (result || timedOut || isCaught) && (
           <>
-            <div style={{ fontSize: 36, letterSpacing: 6, margin: '4px 0 12px' }}>
-              {[1, 2, 3].map((n) => (
-                <span
-                  key={n}
-                  className={result && n <= result.stars && !timedOut && !isCaught ? 'star-pop' : ''}
-                  style={{
-                    color: result && n <= result.stars && !timedOut && !isCaught ? 'var(--gold)' : '#362d54',
-                    animationDelay: `${(n - 1) * 140}ms`,
-                  }}
-                >
-                  ★
-                </span>
-              ))}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, margin: '8px 0 14px' }}>
+              {[1, 2, 3].map((n) => {
+                const earned = Boolean(result && n <= result.stars && !timedOut && !isCaught)
+                return (
+                  <span
+                    key={n}
+                    className={earned ? 'star-pop' : ''}
+                    style={{ animationDelay: `${(n - 1) * 140}ms`, display: 'inline-flex' }}
+                  >
+                    <PixelIcon name={earned ? 'star' : 'star-empty'} size={28} />
+                  </span>
+                )
+              })}
             </div>
 
             <div

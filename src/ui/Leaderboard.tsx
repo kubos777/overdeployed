@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { LevelPublic } from '../../shared/level-spec'
 import type { GameApi, LeaderboardRow } from './types'
+import { PixelIcon } from './PixelIcons'
 
 interface LeaderboardProps {
   api: GameApi
@@ -42,8 +43,9 @@ export function Leaderboard({ api, levels, currentUserId, onClose }: Leaderboard
       <div className="retro-modal" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
-            <h2 className="arcade-font" style={{ margin: 0, fontSize: 13, color: 'var(--gold)' }}>
-              🏆 RANKING ORBITAL TOP 20
+            <h2 className="arcade-font" style={{ margin: 0, fontSize: 13, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <PixelIcon name="trophy" size={17} />
+              <span>RANKING ORBITAL TOP 20</span>
             </h2>
             <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
               Puntajes validados en servidor (suma global o por sector).

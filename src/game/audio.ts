@@ -18,6 +18,9 @@ class RetroAudioEngine {
   private musicStep = 0
   private musicSpeedMultiplier = 1
   private customTrack: LevelSoundtrack | null = null
+  private titleAmbienceEnabled = true
+  private titleTimer: number | null = null
+  private titleStep = 0
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -387,6 +390,7 @@ class RetroAudioEngine {
     this.muted = !this.muted
     if (this.muted) {
       this.stopMusicLoop()
+      this.stopTitleAmbience()
     } else if (this.musicEnabled) {
       this.startMusicLoop()
     }
@@ -435,8 +439,109 @@ class RetroAudioEngine {
     this.playSequence(steps)
   }
 
+  isTitleAmbienceEnabled(): boolean {
+    return this.titleAmbienceEnabled && !this.muted
+  }
+
+  toggleTitleAmbience(): boolean {
+    if (this.muted) {
+      this.muted = false
+      this.titleAmbienceEnabled = true
+    } else {
+      this.titleAmbienceEnabled = !this.titleAmbienceEnabled
+    }
+    if (this.titleAmbienceEnabled) {
+      this.startTitleAmbience()
+    } else {
+      this.stopTitleAmbience()
+    }
+    return this.isTitleAmbienceEnabled()
+  }
+
+  startTitleAmbience(): void {
+    if (typeof window === 'undefined' || this.muted || !this.titleAmbienceEnabled) return
+    this.stopMusicLoop()
+    const ctx = this.ensureContext()
+    if (!ctx || ctx.state === 'suspended') {
+      return
+    }
+    if (this.titleTimer !== null) return
+
+    // Progresión espacial tranquila (~70 BPM, inspirada en acordes maj7/m7 flotantes)
+    const chords: ReadonlyArray<readonly number[]> = [
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [130.81, 196.0, 246.94, 329.63], // Cmaj7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [220.0, 261.63, 329.63, 392.0], // Am7
+      [196.0, 246.94, 293.66, 329.63], // G6
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [196.0, 261.63, 293.66, 392.0], // Gsus4
+    ]
+    const melody: readonly number[] = [
+      659.25, 587.33, 523.25, 493.88, 659.25, 783.99, 587.33, 523.25,
+      659.25, 523.25, 493.88, 392.0, 523.25, 587.33, 659.25, 587.33,
+    ]
+
+    const tick = () => {
+      if (this.muted || !this.titleAmbienceEnabled) return
+      const activeCtx = this.ensureContext()
+      if (!activeCtx || activeCtx.state === 'suspended') return
+
+      if (this.titleStep % 2 === 0) {
+        const chord = chords[Math.floor(this.titleStep / 2) % chords.length]!
+        this.playPadChord(chord, 1.75, 0.022)
+      }
+      const leadFreq = melody[this.titleStep % melody.length]!
+      this.playSequence([
+        { freq: leadFreq, duration: 0.55, type: 'sine', gain: 0.024 },
+        { freq: leadFreq * 2, duration: 0.32, type: 'triangle', gain: 0.009, delay: 0.28 },
+      ])
+      this.titleStep++
+    }
+
+    tick()
+    this.titleTimer = window.setInterval(tick, 860)
+  }
+
+  stopTitleAmbience(): void {
+    if (this.titleTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.titleTimer)
+      this.titleTimer = null
+    }
+  }
+
+  private playPadChord(freqs: readonly number[], duration: number, gainPeak: number): void {
+    if (this.muted) return
+    const ctx = this.ensureContext()
+    if (!ctx) return
+
+    const now = ctx.currentTime
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(760, now)
+
+    const master = ctx.createGain()
+    master.gain.setValueAtTime(0.0001, now)
+    master.gain.linearRampToValueAtTime(gainPeak, now + 0.35)
+    master.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+
+    filter.connect(master)
+    master.connect(ctx.destination)
+
+    for (const f of freqs) {
+      const osc = ctx.createOscillator()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(f, now)
+      osc.connect(filter)
+      osc.start(now)
+      osc.stop(now + duration + 0.05)
+    }
+  }
+
   private startMusicLoop(): void {
     if (typeof window === 'undefined' || this.musicTimer !== null) return
+    this.stopTitleAmbience()
     const track = this.customTrack
     const notes = track ? track.notes : [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0]
     const wave: OscillatorKind = track ? track.waveform : 'triangle'

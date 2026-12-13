@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, type LevelPublic, type Service } from '../../shared/level-spec'
 import { loadServiceCatalog, resolveIcon } from '../data/services'
 import { gameAudio } from '../game/audio'
+import { PixelIcon } from './PixelIcons'
 
 export interface UnlockedHintRecord {
   id: string
@@ -88,8 +89,9 @@ export function GrimorioPanel({
       <div className="retro-modal" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
-            <h2 className="arcade-font" style={{ margin: 0, fontSize: 13, color: 'var(--gold)' }}>
-              💡 BITÁCORA DE PISTAS AWS
+            <h2 className="arcade-font" style={{ margin: 0, fontSize: 13, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <PixelIcon name="hint" size={17} />
+              <span>BITÁCORA DE PISTAS AWS</span>
             </h2>
             <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ink-muted)' }}>
               Agarra una tarjeta y toca un orbe dorado para desbloquear y guardar la pista de ese servicio.
@@ -189,11 +191,11 @@ export function GrimorioPanel({
                         <button
                           type="button"
                           className="retro-btn"
-                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          style={{ padding: '3px 7px', fontSize: 11, display: 'inline-flex', alignItems: 'center' }}
                           title="Reproducir sonido 8-bit de esta pista"
                           onClick={() => gameAudio.playHintForService(item.serviceId, svc?.category)}
                         >
-                          🔊
+                          <PixelIcon name="speaker" size={14} />
                         </button>
                       </span>
                     </div>

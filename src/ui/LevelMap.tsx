@@ -3,6 +3,7 @@ import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../../share
 import { AI_TOPICS } from '../../shared/procedural-level'
 import { unlocksNext, type Stars } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
+import { PixelIcon } from './PixelIcons'
 import type { LevelProgressData, PlayerProfileData } from './types'
 
 interface LevelMapProps {
@@ -15,6 +16,7 @@ interface LevelMapProps {
   coopMemberCount?: number
   onSelectLevel: (level: LevelPublic) => void
   onGenerateAiLevel: (topic: string, difficulty: number) => void
+  onBackToStart?: () => void
   onOpenCoop: () => void
   onOpenLeaderboard: () => void
   onOpenHints: () => void
@@ -22,8 +24,14 @@ interface LevelMapProps {
   onSignOut: () => void
 }
 
-function renderStars(stars: number): string {
-  return '★'.repeat(stars) + '☆'.repeat(Math.max(0, 3 - stars))
+function renderStars(stars: number): React.ReactElement {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+      {[1, 2, 3].map((n) => (
+        <PixelIcon key={n} name={n <= stars ? 'star' : 'star-empty'} size={13} />
+      ))}
+    </span>
+  )
 }
 
 const VALID_SKINS = new Set(['cody', 'kiro', 'gopher', 'ferris'])
@@ -38,6 +46,7 @@ export function LevelMap({
   coopMemberCount = 0,
   onSelectLevel,
   onGenerateAiLevel,
+  onBackToStart,
   onOpenCoop,
   onOpenLeaderboard,
   onOpenHints,
@@ -98,36 +107,85 @@ export function LevelMap({
                 <div className="arcade-font" style={{ fontSize: 17, color: 'var(--amber)' }}>
                   OVERDEPLOYED
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 6 }}>
-                  Piloto: <strong>{profile.nickname}</strong> · 🏆{' '}
-                  <strong style={{ color: 'var(--mint)' }}>{totalScore}</strong> pts · ⭐{' '}
-                  <strong style={{ color: 'var(--gold)' }}>
-                    {totalStars}/{maxStars}
-                  </strong>
+                <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    Piloto: <strong>{profile.nickname}</strong>
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <PixelIcon name="trophy" size={14} />
+                    <strong style={{ color: 'var(--mint)' }}>{totalScore}</strong> pts
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <PixelIcon name="star" size={14} />
+                    <strong style={{ color: 'var(--gold)' }}>
+                      {totalStars}/{maxStars}
+                    </strong>
+                  </span>
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {onBackToStart && (
+                <button
+                  type="button"
+                  className="retro-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={onBackToStart}
+                >
+                  <PixelIcon name="home" size={14} />
+                  <span>Inicio</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="retro-btn retro-btn-primary"
-                style={{ borderColor: coopRoomCode ? 'var(--mint)' : undefined }}
+                style={{
+                  borderColor: coopRoomCode ? 'var(--mint)' : undefined,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
                 onClick={onOpenCoop}
               >
-                {coopRoomCode ? `🤝 Sala ${coopRoomCode} (${coopMemberCount}/4)` : '🤝 Modo Equipo'}
+                <PixelIcon name="squad" size={15} />
+                <span>{coopRoomCode ? `Sala ${coopRoomCode} (${coopMemberCount}/4)` : 'Modo Equipo'}</span>
               </button>
-              <button type="button" className="retro-btn" onClick={onOpenHints}>
-                💡 Pistas ({profile.hintsUnlocked.length})
+              <button
+                type="button"
+                className="retro-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={onOpenHints}
+              >
+                <PixelIcon name="hint" size={15} />
+                <span>Pistas ({profile.hintsUnlocked.length})</span>
               </button>
-              <button type="button" className="retro-btn retro-btn-mint" onClick={onOpenLeaderboard}>
-                🏆 Leaderboard
+              <button
+                type="button"
+                className="retro-btn retro-btn-mint"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={onOpenLeaderboard}
+              >
+                <PixelIcon name="trophy" size={15} />
+                <span>Leaderboard</span>
               </button>
-              <button type="button" className="retro-btn" onClick={onEditCharacter}>
-                👾 Personaje
+              <button
+                type="button"
+                className="retro-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={onEditCharacter}
+              >
+                <PixelIcon name="pilot" size={15} />
+                <span>Personaje</span>
               </button>
-              <button type="button" className="retro-btn" onClick={onSignOut}>
-                Salir
+              <button
+                type="button"
+                className="retro-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={onSignOut}
+              >
+                <PixelIcon name="logout" size={14} />
+                <span>Salir</span>
               </button>
             </div>
           </div>
@@ -145,8 +203,9 @@ export function LevelMap({
               gap: 14,
             }}
           >
-            <span style={{ fontSize: 13, color: 'var(--gold)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-              🚀 ÓRBITA LUNAR
+            <span style={{ fontSize: 13, color: 'var(--gold)', fontWeight: 700, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <PixelIcon name="rocket" size={16} />
+              <span>ÓRBITA LUNAR</span>
             </span>
             <div
               style={{
@@ -168,7 +227,7 @@ export function LevelMap({
               />
             </div>
             <span style={{ fontSize: 13, color: 'var(--ink-cream)', fontWeight: 700 }}>{starPct}%</span>
-            <span style={{ fontSize: 18 }}>🌕</span>
+            <PixelIcon name="moon" size={20} />
           </div>
 
           {/* Sectores 1–10 */}
@@ -185,8 +244,12 @@ export function LevelMap({
             <span className="arcade-font" style={{ fontSize: 12, color: 'var(--gold)' }}>
               CARTA ESTELAR DE MISIONES (10 SECTORES)
             </span>
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              Máx. 3 cohetes 🚀 por misión · ≥ 1★ desbloquea el siguiente sector
+            <span style={{ fontSize: 12, color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>Máx. 3 cohetes</span>
+              <PixelIcon name="rocket" size={13} />
+              <span>por misión · ≥ 1</span>
+              <PixelIcon name="star" size={12} />
+              <span>desbloquea el siguiente sector</span>
             </span>
           </div>
 
@@ -223,13 +286,17 @@ export function LevelMap({
                         style={{
                           color: isBoss ? 'var(--coral)' : 'var(--ink-muted)',
                           fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
                         }}
                       >
-                        {isBoss ? `👾 JEFE ${String(lvl.order).padStart(2, '0')}` : `SECTOR ${String(lvl.order).padStart(2, '0')}`}
+                        {isBoss && <PixelIcon name="skull" size={13} />}
+                        <span>
+                          {isBoss ? `JEFE ${String(lvl.order).padStart(2, '0')}` : `SECTOR ${String(lvl.order).padStart(2, '0')}`}
+                        </span>
                       </span>
-                      <span style={{ color: 'var(--gold)', fontWeight: 700, letterSpacing: 1 }}>
-                        {renderStars(stars)}
-                      </span>
+                      <span style={{ color: 'var(--gold)', fontWeight: 700 }}>{renderStars(stars)}</span>
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 700, marginTop: 8, color: 'var(--ink-cream)' }}>
                       {lvl.title}
@@ -238,17 +305,31 @@ export function LevelMap({
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                    <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                      {bestScore > 0 ? `🏆 ${bestScore} pts` : `${lvl.slots.length} nodos`}
+                    <span style={{ fontSize: 12, color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {bestScore > 0 ? (
+                        <>
+                          <PixelIcon name="trophy" size={13} />
+                          <span>{bestScore} pts</span>
+                        </>
+                      ) : (
+                        `${lvl.slots.length} nodos`
+                      )}
                     </span>
                     <button
                       type="button"
                       className={`retro-btn ${unlocked ? 'retro-btn-primary' : ''}`}
-                      style={{ padding: '6px 12px', fontSize: 11 }}
+                      style={{ padding: '6px 12px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                       disabled={!unlocked}
                       onClick={() => onSelectLevel(lvl)}
                     >
-                      {unlocked ? 'LANZAR ▶' : '🔒'}
+                      {unlocked ? (
+                        <>
+                          <span>LANZAR</span>
+                          <PixelIcon name="play" size={12} color="#120e1e" />
+                        </>
+                      ) : (
+                        <PixelIcon name="lock" size={14} />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -273,8 +354,9 @@ export function LevelMap({
           }}
         >
           <div style={{ flex: '1 1 280px' }}>
-            <div className="arcade-font" style={{ fontSize: 12, color: 'var(--mint)' }}>
-              ⚡ SIMULADOR DE RETOS IA
+            <div className="arcade-font" style={{ fontSize: 12, color: 'var(--mint)', display: 'flex', alignItems: 'center', gap: 7 }}>
+              <PixelIcon name="bolt" size={16} />
+              <span>SIMULADOR DE RETOS IA</span>
             </div>
             <div style={{ fontSize: 13, color: 'var(--ink-cream)', marginTop: 6 }}>
               Genera una misión aleatoria al instante sobre cualquier módulo de AWS.
@@ -311,10 +393,12 @@ export function LevelMap({
             <button
               type="button"
               className="retro-btn retro-btn-primary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
               disabled={generatingAi}
               onClick={() => onGenerateAiLevel(aiTopic, aiDifficulty)}
             >
-              {generatingAi ? 'GENERANDO...' : 'GENERAR RETO ⚡'}
+              <span>{generatingAi ? 'GENERANDO...' : 'GENERAR RETO'}</span>
+              <PixelIcon name="bolt" size={14} />
             </button>
           </div>
 

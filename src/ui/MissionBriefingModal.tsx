@@ -4,6 +4,7 @@ import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { getMissionBriefing } from '../data/mission-stories'
 import { gameAudio } from '../game/audio'
 import { MissionCutsceneCanvas } from './MissionCutsceneCanvas'
+import { PixelIcon } from './PixelIcons'
 
 interface MissionBriefingModalProps {
   level: LevelPublic
@@ -193,9 +194,13 @@ export function MissionBriefingModal({
                 border: `2px solid ${coopMode ? 'var(--gold)' : 'var(--mint)'}`,
                 fontSize: 9,
                 color: coopMode ? 'var(--gold)' : 'var(--mint)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
               }}
             >
-              ⏱ {mm}:{ss} {coopMode ? 'EN VIVO (EQUIPO)' : 'PAUSADO'}
+              <PixelIcon name="clock" size={13} />
+              <span>{mm}:{ss} {coopMode ? 'EN VIVO (EQUIPO)' : 'PAUSADO'}</span>
             </div>
           </div>
 
@@ -215,26 +220,41 @@ export function MissionBriefingModal({
               }}
             >
               {level.aiMeta && (
-                <span style={{ color: level.aiMeta.source === 'bedrock' ? 'var(--mint)' : 'var(--gold)' }}>
-                  {level.aiMeta.source === 'bedrock'
-                    ? `⚡ AWS Bedrock (${level.aiMeta.modelId?.split(':').slice(-2, -1)[0] ?? 'Nova'}) · ${level.aiMeta.totalTokens} tokens (in: ${level.aiMeta.inputTokens} · out: ${level.aiMeta.outputTokens})`
-                    : level.aiMeta.source === 'cache'
-                      ? '💾 Caché DynamoDB · 0 tokens consumidos'
-                      : '🎲 Generador Procedural · 0 tokens'}
+                <span
+                  style={{
+                    color: level.aiMeta.source === 'bedrock' ? 'var(--mint)' : 'var(--gold)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <PixelIcon
+                    name={level.aiMeta.source === 'bedrock' ? 'bolt' : level.aiMeta.source === 'cache' ? 'cache' : 'spark'}
+                    size={14}
+                  />
+                  <span>
+                    {level.aiMeta.source === 'bedrock'
+                      ? `AWS Bedrock (${level.aiMeta.modelId?.split(':').slice(-2, -1)[0] ?? 'Nova'}) · ${level.aiMeta.totalTokens} tokens (in: ${level.aiMeta.inputTokens} · out: ${level.aiMeta.outputTokens})`
+                      : level.aiMeta.source === 'cache'
+                        ? 'Caché DynamoDB · 0 tokens consumidos'
+                        : 'Generador Procedural · 0 tokens'}
+                  </span>
                 </span>
               )}
               {level.soundtrack && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--ink-cream)' }}>
+                  <PixelIcon name="music" size={14} />
                   <span>
-                    🎵 <strong>{level.soundtrack.name}</strong> ({level.soundtrack.bpm} BPM · {level.soundtrack.waveform})
+                    <strong>{level.soundtrack.name}</strong> ({level.soundtrack.bpm} BPM · {level.soundtrack.waveform})
                   </span>
                   <button
                     type="button"
                     className="retro-btn"
-                    style={{ padding: '2px 8px', fontSize: 10 }}
+                    style={{ padding: '2px 8px', fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 5 }}
                     onClick={() => gameAudio.playSoundtrackFanfare(level.soundtrack!)}
                   >
-                    ▶ Escuchar
+                    <PixelIcon name="play" size={11} />
+                    <span>Escuchar</span>
                   </button>
                 </span>
               )}

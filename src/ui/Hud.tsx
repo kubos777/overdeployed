@@ -4,6 +4,7 @@ import type { AiGenerationMeta, LevelSoundtrack } from '../../shared/level-spec'
 import { MAX_DEPLOY_ATTEMPTS, timeLimitFor } from '../../shared/scoring'
 import { gameAudio } from '../game/audio'
 import { gameEvents } from '../game/events'
+import { PixelIcon } from './PixelIcons'
 
 interface HudProps {
   levelTitle: string
@@ -187,20 +188,25 @@ export function Hud({
             gap: 6,
           }}
         >
-          <span>⏱ {mm}:{ss}</span>
+          <PixelIcon name="clock" size={14} />
+          <span>{mm}:{ss}</span>
           {hurryUp && (
-            <span style={{ fontSize: 10, color: 'var(--gold)' }}>⚡ x1.5</span>
+            <span style={{ fontSize: 10, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <PixelIcon name="bolt" size={12} /> x1.5
+            </span>
           )}
           {antiActive && (
-            <span style={{ fontSize: 10, color: '#e879f9' }}>👻 ANTI</span>
+            <span style={{ fontSize: 10, color: '#e879f9', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <PixelIcon name="ghost" size={12} /> ANTI
+            </span>
           )}
         </span>
 
         {/* Cohetes de intentos */}
-        <span title="Cohetes restantes">
+        <span title="Cohetes restantes" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
           {Array.from({ length: MAX_DEPLOY_ATTEMPTS }, (_, i) => (
-            <span key={i} style={{ opacity: i < attemptsLeft ? 1 : 0.2, marginRight: 3 }}>
-              🚀
+            <span key={i} style={{ opacity: i < attemptsLeft ? 1 : 0.2, display: 'inline-flex' }}>
+              <PixelIcon name="rocket" size={15} />
             </span>
           ))}
         </span>
@@ -223,6 +229,9 @@ export function Hud({
               borderColor: 'var(--mint)',
               color: 'var(--mint)',
               pointerEvents: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
             }}
             title="Copiar código de sala Co-op"
             onClick={() => {
@@ -234,7 +243,8 @@ export function Hud({
               }
             }}
           >
-            🤝 {copiedCode ? '¡Copiado!' : `${coop.roomCode} (${coop.members.length}/${COOP_MAX_MEMBERS})`}
+            <PixelIcon name="squad" size={14} />
+            <span>{copiedCode ? '¡Copiado!' : `${coop.roomCode} (${coop.members.length}/${COOP_MAX_MEMBERS})`}</span>
           </button>
         )}
 
@@ -254,13 +264,19 @@ export function Hud({
               fontSize: 10.5,
               fontWeight: 700,
               pointerEvents: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
             }}
           >
-            {aiMeta.source === 'bedrock'
-              ? `⚡ Bedrock · ${aiMeta.totalTokens} tok`
-              : aiMeta.source === 'cache'
-                ? '💾 Caché · 0 tok'
-                : '🎲 Proc · 0 tok'}
+            <PixelIcon name={aiMeta.source === 'bedrock' ? 'bolt' : aiMeta.source === 'cache' ? 'cache' : 'spark'} size={12} />
+            <span>
+              {aiMeta.source === 'bedrock'
+                ? `Bedrock · ${aiMeta.totalTokens} tok`
+                : aiMeta.source === 'cache'
+                  ? 'Caché · 0 tok'
+                  : 'Proc · 0 tok'}
+            </span>
           </span>
         )}
 
@@ -268,19 +284,29 @@ export function Hud({
           <button
             type="button"
             className="retro-btn"
-            style={{ padding: '4px 9px', fontSize: 11 }}
+            style={{ padding: '4px 9px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={onOpenGrimorio}
           >
-            📖 <span className="retro-kbd">G</span> Pistas ({hintsCount})
+            <PixelIcon name="hint" size={14} />
+            <span className="retro-kbd">G</span>
+            <span>Pistas ({hintsCount})</span>
           </button>
           <button
             type="button"
             className="retro-btn"
             title={soundtrack ? `Música [M]: ${soundtrack.name} (${soundtrack.bpm} BPM)` : 'Alternar música [M]'}
-            style={{ padding: '4px 9px', fontSize: 11, borderColor: musicOn ? 'var(--mint)' : 'var(--border-plum)' }}
+            style={{
+              padding: '4px 9px',
+              fontSize: 11,
+              borderColor: musicOn ? 'var(--mint)' : 'var(--border-plum)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
             onClick={() => setMusicOn(gameAudio.toggleMusic())}
           >
-            {musicOn ? '🎵' : '🔇'} <span className="retro-kbd">M</span>
+            <PixelIcon name={musicOn ? 'music' : 'mute'} size={14} />
+            <span className="retro-kbd">M</span>
           </button>
           <button
             type="button"
@@ -289,18 +315,29 @@ export function Hud({
               padding: '4px 9px',
               fontSize: 11,
               borderColor: isFullscreen ? 'var(--gold)' : 'var(--border-plum)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
             }}
             onClick={onToggleFullscreen}
           >
-            {isFullscreen ? '🗗' : '⛶'} <span className="retro-kbd">F</span>
+            <PixelIcon name={isFullscreen ? 'exit-fs' : 'fullscreen'} size={14} />
+            <span className="retro-kbd">F</span>
           </button>
           <button
             type="button"
             className="retro-btn"
-            style={{ padding: '4px 9px', fontSize: 11, borderColor: 'var(--coral)' }}
+            style={{
+              padding: '4px 9px',
+              fontSize: 11,
+              borderColor: 'var(--coral)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
             onClick={onExitToMap}
           >
-            ✖ MAPA
+            <span>✖ MAPA</span>
           </button>
         </div>
       </div>

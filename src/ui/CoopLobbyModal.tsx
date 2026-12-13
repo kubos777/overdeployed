@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { COOP_MAX_MEMBERS, normalizeRoomCode, type CoopRoomState } from '../../shared/coop-protocol'
 import type { LevelPublic } from '../../shared/level-spec'
 import { unlocksNext, type Stars } from '../../shared/scoring'
+import { PixelIcon } from './PixelIcons'
 import type { LevelProgressData } from './types'
 
 interface CoopLobbyModalProps {
@@ -9,6 +10,7 @@ interface CoopLobbyModalProps {
   progress: Record<string, LevelProgressData>
   localUserId: string
   room: CoopRoomState | null
+  initialTab?: 'create' | 'join'
   initialCode?: string
   busy: boolean
   error: string | null
@@ -27,6 +29,7 @@ export function CoopLobbyModal({
   progress,
   localUserId,
   room,
+  initialTab = 'create',
   initialCode = '',
   busy,
   error,
@@ -37,10 +40,20 @@ export function CoopLobbyModal({
   onLeaveRoom,
   onClose,
 }: CoopLobbyModalProps): React.ReactElement {
-  const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : 'create')
+  const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : initialTab)
   const [selectedLevelId, setSelectedLevelId] = useState(levels[0]?.id ?? 'level-01')
   const [joinCode, setJoinCode] = useState(normalizeRoomCode(initialCode))
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null)
+
+  useEffect(() => {
+    setTab(initialCode ? 'join' : initialTab)
+  }, [initialCode, initialTab])
+
+  useEffect(() => {
+    if (initialCode) {
+      setJoinCode(normalizeRoomCode(initialCode))
+    }
+  }, [initialCode])
 
   const unlockedLevels = levels.filter((_lvl, idx) => {
     if (idx === 0) return true
@@ -80,8 +93,9 @@ export function CoopLobbyModal({
         <div style={{ padding: '20px 24px 24px', display: 'grid', gap: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <div>
-              <div className="arcade-font" style={{ fontSize: 13, color: 'var(--mint)' }}>
-                🤝 SALA COOPERATIVA EN TIEMPO REAL
+              <div className="arcade-font" style={{ fontSize: 13, color: 'var(--mint)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <PixelIcon name="squad" size={18} />
+                <span>SALA COOPERATIVA EN TIEMPO REAL</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 4 }}>
                 El aprendizaje en conjunto siempre es mejor · Máx. {COOP_MAX_MEMBERS} pilotos por misión
@@ -113,18 +127,20 @@ export function CoopLobbyModal({
                 <button
                   type="button"
                   className={`retro-btn ${tab === 'create' ? 'retro-btn-mint' : ''}`}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}
                   onClick={() => setTab('create')}
                 >
-                  🚀 Crear Sala Co-op
+                  <PixelIcon name="rocket" size={15} />
+                  <span>Crear Sala Co-op</span>
                 </button>
                 <button
                   type="button"
                   className={`retro-btn ${tab === 'join' ? 'retro-btn-primary' : ''}`}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}
                   onClick={() => setTab('join')}
                 >
-                  🔑 Unirse con Código
+                  <PixelIcon name="key" size={15} />
+                  <span>Unirse con Código</span>
                 </button>
               </div>
 
@@ -167,10 +183,12 @@ export function CoopLobbyModal({
                   <button
                     type="button"
                     className="retro-btn retro-btn-mint"
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                     disabled={busy}
                     onClick={() => onCreateRoom(selectedLevelId)}
                   >
-                    {busy ? 'Creando sala...' : 'CREAR SALA DE EQUIPO 🤝'}
+                    <PixelIcon name="squad" size={16} />
+                    <span>{busy ? 'Creando sala...' : 'CREAR SALA DE EQUIPO'}</span>
                   </button>
                 </div>
               ) : (
@@ -245,18 +263,20 @@ export function CoopLobbyModal({
                   <button
                     type="button"
                     className="retro-btn"
-                    style={{ fontSize: 11 }}
+                    style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                     onClick={() => copyText(room.code, 'Código copiado')}
                   >
-                    📋 Copiar código
+                    <PixelIcon name="copy" size={14} />
+                    <span>Copiar código</span>
                   </button>
                   <button
                     type="button"
                     className="retro-btn retro-btn-mint"
-                    style={{ fontSize: 11 }}
+                    style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                     onClick={() => copyText(shareUrl, 'Enlace copiado')}
                   >
-                    🔗 Copiar enlace
+                    <PixelIcon name="link" size={14} />
+                    <span>Copiar enlace</span>
                   </button>
                 </div>
               </div>
@@ -383,10 +403,12 @@ export function CoopLobbyModal({
                   <button
                     type="button"
                     className="retro-btn retro-btn-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
                     disabled={busy}
                     onClick={onStartMatch}
                   >
-                    {busy ? 'Iniciando...' : '🚀 INICIAR MISIÓN EN EQUIPO'}
+                    <PixelIcon name="rocket" size={15} />
+                    <span>{busy ? 'Iniciando...' : 'INICIAR MISIÓN EN EQUIPO'}</span>
                   </button>
                 ) : (
                   <span style={{ fontSize: 12, color: 'var(--mint)' }}>
