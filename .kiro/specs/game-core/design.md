@@ -134,3 +134,17 @@ Los archivos se crean/modifican en este orden:
 6. **`src/ui/Hud.tsx`** — HUD en React con timer y contador de slots.
 7. **`src/App.tsx`** — monta el `Phaser.Game` en un `<div>` y superpone `<Hud />`.
 8. **`src/main.tsx`** y **`index.html`** — verificar que ya están correctos; no modificar si están bien.
+
+---
+
+## 7. Laberintos por sector, banda sonora 8-bit dual-voice y cinemáticas de 3 actos
+
+- **Laberinto determinístico por sector (`src/game/layout-engine.ts`):**
+  - `computeMazeLayout(level, diagram, cards)` construye mamparos divisores en `x = 252` y `x = 1176` con 2–3 puertas amplias, estantes deflectores alternados dentro de las bahías laterales, escudos en corredor sur y pilares interiores opcionales (desde nivel 4).
+  - Desde el sector 3 se agregan compuertas láser temporizadas (`isLaserGateActive(wall, elapsedSec)`) en atajos secundarios sincronizadas por reloj determinístico (`elapsed`), dejando siempre al menos un acceso abierto permanente.
+  - Incluye zonas Turbo esmeralda (`1.45×` velocidad por `1.8 s`) y drones Firewall patrullando pasillos en sectores 6–10 con retroceso ligero.
+  - `verifyMazeReachability()` demuestra por BFS en rejilla `12 px` (incluso con todas las compuertas láser cerradas) que todas las tarjetas, slots y la estación `DEPLOY` son 100 % alcanzables en los 10 niveles fijos y niveles procedurales de IA (`src/game/layout-engine.test.ts`).
+- **Banda sonora dual-voice de 12 pistas (`src/game/soundtracks.ts`, `src/game/audio.ts`):**
+  - 10 temas exclusivos de 2 voces (`lead` + `bass`) para `level-01`..`level-10`, síntesis de bajo automática para pistas generadas por IA (`toDualVoiceFromAiTrack`), tema aventurero de mapa estelar (`MAP_ADVENTURE_TRACK`) en `LevelMap.tsx`, y canales mutuamente excluyentes respecto a la música de portada.
+- **Cinemáticas narrativas de 3 actos (`src/ui/MissionCutsceneCanvas.tsx`, `src/ui/MissionBriefingModal.tsx`):**
+  - Escenas pixel-art de 3 actos (`ACTO I`, `ACTO II`, `ACTO III`) ligadas a `slideIndex` que ilustran la historia específica de cada sector con participación activa del personaje elegido.

@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import type { LevelPublic, Service } from '../../../shared/level-spec'
 import { gameAudio } from '../audio'
 import { gameEvents } from '../events'
-import { LEFT_BAY, PAD_POS, RIGHT_BAY, WORLD } from '../layout-engine'
+import { LEFT_BAY, PAD_POS, RIGHT_BAY, WORLD, rectsIntersect, type MazeWallRect } from '../layout-engine'
 
 interface ActiveOrb {
   sprite: Phaser.GameObjects.Image
@@ -23,6 +23,7 @@ export class HintOrbManager {
   private levelPublic: LevelPublic
   private catalog: Map<string, Service>
   private unlockedHintIds: Set<string>
+  private mazeWalls: ReadonlyArray<MazeWallRect>
   private activeOrbs: ActiveOrb[] = []
   private spawnTimerMs = 4_000
   private warnCooldownMs = 0
@@ -35,11 +36,13 @@ export class HintOrbManager {
     levelPublic: LevelPublic,
     catalog: Map<string, Service>,
     unlockedHintIds: readonly string[],
+    mazeWalls: ReadonlyArray<MazeWallRect> = [],
   ) {
     this.scene = scene
     this.levelPublic = levelPublic
     this.catalog = catalog
     this.unlockedHintIds = new Set(unlockedHintIds)
+    this.mazeWalls = mazeWalls
   }
 
   private resolveHintForService(serviceId: string): { hintId: string; text: string } | null {
@@ -160,7 +163,10 @@ export class HintOrbManager {
       const farFromPlayer = Math.hypot(cx - playerX, cy - playerY) > 100
       const farFromPad = Math.hypot(cx - PAD_POS.x, cy - PAD_POS.y) > 125
       const farFromOthers = this.activeOrbs.every((o) => Math.hypot(cx - o.sprite.x, cy - o.baseY) > 95)
-      if (farFromPlayer && farFromPad && farFromOthers) {
+      const clearOfWalls = this.mazeWalls.every(
+        (w) => !rectsIntersect({ x: cx - 22, y: cy - 22, w: 44, h: 44 }, w.rect, 4),
+      )
+      if (farFromPlayer && farFromPad && farFromOthers && clearOfWalls) {
         ox = Math.round(cx)
         oy = Math.round(cy)
         break

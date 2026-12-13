@@ -6,12 +6,16 @@ import { LevelSpecSchema, ServiceSchema, toPublicLevel, type LevelPublic } from 
 import { generateProceduralLevel } from '../../shared/procedural-level'
 import {
   LEFT_BAY,
+  PAD_POS,
+  PLAYER_SPAWN,
   RIGHT_BAY,
   TITLE_PLAQUE_RECT,
   computeDiagramLayout,
+  computeMazeLayout,
   computeWarehouseCardsLayout,
   rectContainedIn,
   rectsIntersect,
+  verifyMazeReachability,
 } from './layout-engine'
 
 function assertNoOverlaps(level: LevelPublic): void {
@@ -73,5 +77,69 @@ describe('layout-engine anti-overlap invariants', () => {
     const services = ServiceSchema.array().parse(servicesJson)
     const proc = generateProceduralLevel({ topic: 'Amplify', difficulty: 9, seed: 4242 }, services)
     assertNoOverlaps(toPublicLevel(proc))
+  })
+})
+
+function assertMazeValid(level: LevelPublic): ReturnType<typeof computeMazeLayout> {
+  const diagram = computeDiagramLayout(level)
+  const cards = computeWarehouseCardsLayout(level.cards, level.id)
+  const maze = computeMazeLayout(level, diagram, cards)
+
+  expect(maze.walls.length, `${level.id}: debe generar muros de laberinto`).toBeGreaterThan(0)
+  expect(maze.turboPads.length, `${level.id}: debe incluir zonas turbo`).toBeGreaterThanOrEqual(2)
+
+  for (const wall of maze.walls) {
+    expect(rectsIntersect(wall.rect, TITLE_PLAQUE_RECT), `${level.id}: ${wall.id} vs title`).toBe(false)
+    expect(
+      rectsIntersect(wall.rect, { x: PLAYER_SPAWN.x - 18, y: PLAYER_SPAWN.y - 18, w: 36, h: 36 }),
+      `${level.id}: ${wall.id} vs spawn`,
+    ).toBe(false)
+    expect(
+      rectsIntersect(wall.rect, { x: PAD_POS.x - 36, y: PAD_POS.y - 36, w: 72, h: 72 }),
+      `${level.id}: ${wall.id} vs pad`,
+    ).toBe(false)
+
+    for (const card of cards) {
+      expect(rectsIntersect(wall.rect, card.rect), `${level.id}: ${wall.id} vs card ${card.cardId}`).toBe(false)
+    }
+    for (const slot of diagram.slots) {
+      expect(rectsIntersect(wall.rect, slot.socketRect), `${level.id}: ${wall.id} vs ${slot.slotId}`).toBe(false)
+      expect(rectsIntersect(wall.rect, slot.roleRect), `${level.id}: ${wall.id} vs role ${slot.slotId}`).toBe(false)
+    }
+  }
+
+  const bfs = verifyMazeReachability(maze, diagram, cards)
+  expect(bfs, `${level.id}: BFS alcanzabilidad falló -> ${bfs.unreachableTargets.join(', ')}`).toEqual({
+    ok: true,
+    unreachableTargets: [],
+  })
+  return maze
+}
+
+describe('maze layout & BFS reachability invariants', () => {
+  it('garantiza alcanzabilidad 100% por BFS incluso con láseres cerrados en los 10 niveles', () => {
+    for (let n = 1; n <= 10; n++) {
+      const file = resolve(__dirname, `../../content/levels/level-${String(n).padStart(2, '0')}.json`)
+      const spec = LevelSpecSchema.parse(JSON.parse(readFileSync(file, 'utf8')) as unknown)
+      const maze = assertMazeValid(toPublicLevel(spec))
+      if (n === 1) {
+        expect(maze.walls.some((w) => w.kind === 'laser')).toBe(false)
+        expect(maze.drones.length).toBe(0)
+      }
+      if (n >= 3) {
+        expect(maze.walls.some((w) => w.kind === 'laser'), `level-0${n} debe tener compuerta láser`).toBe(true)
+      }
+      if (n >= 6) {
+        expect(maze.drones.length, `level-${n} debe tener drones firewall`).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it('garantiza alcanzabilidad 100% por BFS en niveles procedurales de IA (dif 1, 5, 9)', () => {
+    const services = ServiceSchema.array().parse(servicesJson)
+    for (const difficulty of [1, 5, 9]) {
+      const proc = generateProceduralLevel({ topic: 'Amplify', difficulty, seed: 1000 + difficulty }, services)
+      assertMazeValid(toPublicLevel(proc))
+    }
   })
 })

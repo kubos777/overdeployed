@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import type { AiGenerationMeta, LevelPublic, LevelSoundtrack } from '../../shared/level-spec'
 import { AI_TOPICS } from '../../shared/procedural-level'
 import { unlocksNext, type Stars } from '../../shared/scoring'
@@ -55,6 +55,25 @@ export function LevelMap({
 }: LevelMapProps): React.ReactElement {
   const [aiTopic, setAiTopic] = useState<string>(AI_TOPICS[0])
   const [aiDifficulty, setAiDifficulty] = useState<number>(3)
+  const [mapMusicOn, setMapMusicOn] = useState<boolean>(gameAudio.isMapMusicEnabled())
+
+  useEffect(() => {
+    gameAudio.startMapAdventureMusic()
+    const unlock = () => {
+      gameAudio.startMapAdventureMusic()
+    }
+    const unsubscribe = gameAudio.subscribeMusicChange(() => {
+      setMapMusicOn(gameAudio.isMapMusicEnabled())
+    })
+    window.addEventListener('pointerdown', unlock, { once: true })
+    window.addEventListener('keydown', unlock, { once: true })
+    return () => {
+      unsubscribe()
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+      gameAudio.stopMapAdventureMusic()
+    }
+  }, [])
 
   const totalScore = levels.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestScore ?? 0), 0)
   const totalStars = levels.reduce((acc, lvl) => acc + (progress[lvl.id]?.bestStars ?? 0), 0)
@@ -126,6 +145,21 @@ export function LevelMap({
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="retro-btn"
+                title="Alternar música aventurera del mapa (Carta Estelar)"
+                style={{
+                  borderColor: mapMusicOn ? 'var(--mint)' : 'var(--border-plum)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+                onClick={() => setMapMusicOn(gameAudio.toggleMapMusic())}
+              >
+                <PixelIcon name={mapMusicOn ? 'music' : 'mute'} size={14} />
+                <span>{mapMusicOn ? 'OST Mapa' : 'Silencio'}</span>
+              </button>
               {onBackToStart && (
                 <button
                   type="button"

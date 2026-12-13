@@ -1,4 +1,10 @@
 import type { LevelSoundtrack } from '../../shared/level-spec'
+import {
+  MAP_ADVENTURE_TRACK,
+  SECTOR_SOUNDTRACKS,
+  toDualVoiceFromAiTrack,
+  type DualVoiceTrack,
+} from './soundtracks'
 
 type OscillatorKind = OscillatorType
 
@@ -14,13 +20,18 @@ class RetroAudioEngine {
   private ctx: AudioContext | null = null
   private muted = false
   private musicEnabled = false
+  private levelMusicUserDisabled = false
   private musicTimer: number | null = null
   private musicStep = 0
   private musicSpeedMultiplier = 1
-  private customTrack: LevelSoundtrack | null = null
+  private activeLevelTrack: DualVoiceTrack | null = null
   private titleAmbienceEnabled = true
   private titleTimer: number | null = null
   private titleStep = 0
+  private mapMusicEnabled = true
+  private mapMusicTimer: number | null = null
+  private mapMusicStep = 0
+  private musicListeners: Set<() => void> = new Set()
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -372,6 +383,43 @@ class RetroAudioEngine {
     ])
   }
 
+  playTurboBoost(): void {
+    this.playSequence([
+      { freq: 440, duration: 0.055, type: 'triangle', gain: 0.08 },
+      { freq: 659.25, duration: 0.06, type: 'square', gain: 0.07, delay: 0.04 },
+      { freq: 987.77, duration: 0.1, type: 'square', gain: 0.08, delay: 0.085 },
+    ])
+  }
+
+  playLaserBlocked(): void {
+    this.playSequence([
+      { freq: 150, duration: 0.09, type: 'sawtooth', gain: 0.075 },
+      { freq: 220, duration: 0.07, type: 'square', gain: 0.055, delay: 0.02 },
+    ])
+  }
+
+  playDroneZap(): void {
+    this.playNoiseBurst(0.14, 'bandpass', 620, 180, 0.09)
+    this.playSequence([
+      { freq: 520, duration: 0.05, type: 'sawtooth', gain: 0.08 },
+      { freq: 260, duration: 0.07, type: 'square', gain: 0.08, delay: 0.045 },
+      { freq: 140, duration: 0.12, type: 'sawtooth', gain: 0.085, delay: 0.1 },
+    ])
+  }
+
+  subscribeMusicChange(listener: () => void): () => void {
+    this.musicListeners.add(listener)
+    return () => {
+      this.musicListeners.delete(listener)
+    }
+  }
+
+  private notifyMusicChange(): void {
+    for (const listener of this.musicListeners) {
+      listener()
+    }
+  }
+
   setMusicSpeed(multiplier: number): void {
     const clamped = Math.max(0.5, Math.min(2.5, multiplier))
     if (Math.abs(clamped - this.musicSpeedMultiplier) < 0.01) return
@@ -391,9 +439,11 @@ class RetroAudioEngine {
     if (this.muted) {
       this.stopMusicLoop()
       this.stopTitleAmbience()
+      this.stopMapAdventureMusic()
     } else if (this.musicEnabled) {
       this.startMusicLoop()
     }
+    this.notifyMusicChange()
     return this.muted
   }
 
@@ -408,20 +458,99 @@ class RetroAudioEngine {
     } else {
       this.musicEnabled = !this.musicEnabled
     }
+    this.levelMusicUserDisabled = !this.musicEnabled
     if (this.musicEnabled) {
       this.startMusicLoop()
     } else {
       this.stopMusicLoop()
     }
+    this.notifyMusicChange()
     return this.isMusicEnabled()
   }
 
-  setCustomTrack(track: LevelSoundtrack | null): void {
-    this.customTrack = track
+  setLevelTrack(track: DualVoiceTrack | null): void {
+    this.activeLevelTrack = track
     this.musicStep = 0
     if (this.musicEnabled && !this.muted) {
       this.stopMusicLoop()
       this.startMusicLoop()
+    }
+  }
+
+  setCustomTrack(track: LevelSoundtrack | null): void {
+    this.setLevelTrack(track ? toDualVoiceFromAiTrack(track) : null)
+  }
+
+  startLevelMusicIfAllowed(): boolean {
+    if (typeof window === 'undefined' || this.muted || this.levelMusicUserDisabled) {
+      this.musicEnabled = false
+      this.notifyMusicChange()
+      return false
+    }
+    this.musicEnabled = true
+    const ctx = this.ensureContext()
+    if (ctx && ctx.state !== 'suspended') {
+      this.startMusicLoop()
+    }
+    this.notifyMusicChange()
+    return true
+  }
+
+  stopLevelMusic(): void {
+    this.musicEnabled = false
+    this.stopMusicLoop()
+    this.notifyMusicChange()
+  }
+
+  isMapMusicEnabled(): boolean {
+    return this.mapMusicEnabled && !this.muted
+  }
+
+  toggleMapMusic(): boolean {
+    if (this.muted) {
+      this.muted = false
+      this.mapMusicEnabled = true
+    } else {
+      this.mapMusicEnabled = !this.mapMusicEnabled
+    }
+    if (this.mapMusicEnabled) {
+      this.startMapAdventureMusic()
+    } else {
+      this.stopMapAdventureMusic()
+    }
+    this.notifyMusicChange()
+    return this.isMapMusicEnabled()
+  }
+
+  startMapAdventureMusic(): void {
+    if (typeof window === 'undefined' || this.muted || !this.mapMusicEnabled) return
+    this.stopTitleAmbience()
+    this.stopMusicLoop()
+    const ctx = this.ensureContext()
+    if (!ctx || ctx.state === 'suspended') {
+      return
+    }
+    if (this.mapMusicTimer !== null) return
+
+    const track = MAP_ADVENTURE_TRACK
+    const intervalMs = Math.max(90, Math.round(60_000 / track.bpm / 2))
+
+    const tick = () => {
+      if (this.muted || !this.mapMusicEnabled) return
+      const activeCtx = this.ensureContext()
+      if (!activeCtx || activeCtx.state === 'suspended') return
+      this.playDualVoiceStep(track, this.mapMusicStep, intervalMs)
+      this.mapMusicStep++
+    }
+
+    tick()
+    this.mapMusicTimer = window.setInterval(tick, intervalMs)
+  }
+
+  stopMapAdventureMusic(): void {
+    if (this.mapMusicTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.mapMusicTimer)
+      this.mapMusicTimer = null
     }
   }
 
@@ -461,6 +590,7 @@ class RetroAudioEngine {
   startTitleAmbience(): void {
     if (typeof window === 'undefined' || this.muted || !this.titleAmbienceEnabled) return
     this.stopMusicLoop()
+    this.stopMapAdventureMusic()
     const ctx = this.ensureContext()
     if (!ctx || ctx.state === 'suspended') {
       return
@@ -539,19 +669,43 @@ class RetroAudioEngine {
     }
   }
 
+  private playDualVoiceStep(track: DualVoiceTrack, stepIndex: number, intervalMs: number): void {
+    const leadFreq = track.leadNotes[stepIndex % track.leadNotes.length]
+    const bassFreq = track.bassNotes.length > 0 ? track.bassNotes[stepIndex % track.bassNotes.length] : null
+    const duration = Math.min(0.24, (intervalMs / 1000) * 1.15)
+    const steps: NoteStep[] = []
+    if (typeof leadFreq === 'number' && leadFreq > 0) {
+      steps.push({
+        freq: leadFreq,
+        duration,
+        type: track.leadWave,
+        gain: track.leadGain ?? 0.026,
+      })
+    }
+    if (typeof bassFreq === 'number' && bassFreq > 0) {
+      steps.push({
+        freq: bassFreq,
+        duration: duration * 1.05,
+        type: track.bassWave,
+        gain: track.bassGain ?? 0.025,
+      })
+    }
+    if (steps.length > 0) {
+      this.playSequence(steps)
+    }
+  }
+
   private startMusicLoop(): void {
     if (typeof window === 'undefined' || this.musicTimer !== null) return
     this.stopTitleAmbience()
-    const track = this.customTrack
-    const notes = track ? track.notes : [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0]
-    const wave: OscillatorKind = track ? track.waveform : 'triangle'
-    const baseMs = track ? Math.round(60_000 / track.bpm / 2) : 280
-    const intervalMs = Math.max(90, Math.round(baseMs / this.musicSpeedMultiplier))
+    this.stopMapAdventureMusic()
+    const track = this.activeLevelTrack ?? SECTOR_SOUNDTRACKS['level-01']!
+    const baseMs = Math.round(60_000 / track.bpm / 2)
+    const intervalMs = Math.max(75, Math.round(baseMs / this.musicSpeedMultiplier))
     this.musicTimer = window.setInterval(() => {
       if (this.muted || !this.musicEnabled) return
-      const freq = notes[this.musicStep % notes.length]!
+      this.playDualVoiceStep(track, this.musicStep, intervalMs)
       this.musicStep++
-      this.playSequence([{ freq, duration: 0.14, type: wave, gain: 0.03 }])
     }, intervalMs)
   }
 

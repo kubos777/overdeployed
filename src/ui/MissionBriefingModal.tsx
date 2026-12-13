@@ -32,11 +32,11 @@ export function MissionBriefingModal({
 
   const slides = useMemo(() => {
     const items = briefing.paragraphs.map((text, idx) => ({
-      tag: idx === 0 ? 'ALERTA EN ÓRBITA' : 'INFORME TÁCTICO',
+      tag: idx === 0 ? 'ACTO I · LA CRISIS' : 'ACTO II · ESTRATEGIA AWS',
       text,
     }))
     items.push({
-      tag: 'OBJETIVO DEL PLANO',
+      tag: 'ACTO III · PLANO DE DESPEGUE',
       text: `${briefing.objective} (${level.slots.length} nodos · ${mm}:${ss} límite · ${MAX_DEPLOY_ATTEMPTS} cohetes).`,
     })
     return items
@@ -261,9 +261,10 @@ export function MissionBriefingModal({
             </div>
           )}
 
-          {/* 8-bit Pokémon GBC + Snow Bros animated scene */}
+          {/* 8-bit story-driven 3-act animated scene */}
           <MissionCutsceneCanvas
             level={level}
+            slideIndex={slideIndex}
             playerNickname={playerNickname}
             playerSkin={playerSkin}
             playerColor={playerColor}

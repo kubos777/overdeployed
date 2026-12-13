@@ -17,12 +17,24 @@ import {
   DIAGRAM,
   LEFT_BAY,
   PAD_POS,
+  PLAYER_RADIUS,
+  PLAYER_SPAWN,
   RIGHT_BAY,
   SOCKET_SIZE,
   WORLD,
+  circleIntersectsRect,
   computeDiagramLayout,
+  computeMazeLayout,
   computeWarehouseCardsLayout,
+  isLaserGateActive,
+  type DiagramLayout,
+  type MazeLayout,
+  type MazeWallRect,
+  type PatrolDroneItem,
+  type TurboPadItem,
+  type WarehouseCardLayoutItem,
 } from '../layout-engine'
+import { getSectorSoundtrack, toDualVoiceFromAiTrack } from '../soundtracks'
 
 interface SlotState {
   slotId: string
@@ -123,6 +135,22 @@ export class LevelScene extends Phaser.Scene {
   private slotStates: SlotState[] = []
   private cardStates: CardState[] = []
   private edgePulses: EdgePulse[] = []
+  private diagramLayout!: DiagramLayout
+  private warehouseLayout: WarehouseCardLayoutItem[] = []
+  private mazeLayout: MazeLayout = { walls: [], turboPads: [], drones: [], tierLabel: '' }
+  private laserVisuals: Array<{
+    wall: MazeWallRect
+    beam: Phaser.GameObjects.Rectangle
+    core: Phaser.GameObjects.Rectangle
+  }> = []
+  private turboVisuals: Array<{ pad: TurboPadItem; chevron: Phaser.GameObjects.Text }> = []
+  private droneVisuals: Array<{ def: PatrolDroneItem; container: Phaser.GameObjects.Container; x: number; y: number }> = []
+  private turboTimerMs = 0
+  private laserBlockedCooldownMs = 0
+  private droneHitCooldownMs = 0
+  private knockbackVx = 0
+  private knockbackVy = 0
+  private knockbackTimerMs = 0
 
   private playerContainer!: Phaser.GameObjects.Container
   private playerSprite!: Phaser.GameObjects.Image
@@ -249,6 +277,7 @@ export class LevelScene extends Phaser.Scene {
     if (result.stars >= 1) {
       this.inputPaused = true
       gameAudio.setMusicSpeed(1)
+      gameAudio.stopLevelMusic()
     } else {
       this.cameras.main.shake(220, 0.005)
       this.respawnRocket()
@@ -269,6 +298,9 @@ export class LevelScene extends Phaser.Scene {
     if (this.input.keyboard) {
       this.input.keyboard.enabled = !paused
     }
+    if (!paused && !this.isDeploying && !this.timeExpiredEmitted && !this.playerCaughtEmitted) {
+      gameAudio.startLevelMusicIfAllowed()
+    }
   }
 
   private onShutdown = (): void => {
@@ -283,12 +315,16 @@ export class LevelScene extends Phaser.Scene {
     gameEvents.off('COOP_REMOTE_EVENT', this.onCoopRemoteEvent)
     gameEvents.off('COOP_MEMBERS_UPDATED', this.onCoopMembersUpdated)
     this.remotePlayers.clear()
+    this.laserVisuals = []
+    this.turboVisuals = []
+    this.droneVisuals = []
     this.antiManager?.destroy()
     this.antiManager = null
     this.hintOrbManager?.destroyAll()
     this.hintOrbManager = null
+    gameAudio.stopLevelMusic()
     gameAudio.setMusicSpeed(1)
-    gameAudio.setCustomTrack(null)
+    gameAudio.setLevelTrack(null)
     if (this.input?.keyboard) {
       this.input.keyboard.enabled = true
     }
@@ -311,6 +347,15 @@ export class LevelScene extends Phaser.Scene {
     this.slotStates = []
     this.cardStates = []
     this.edgePulses = []
+    this.laserVisuals = []
+    this.turboVisuals = []
+    this.droneVisuals = []
+    this.turboTimerMs = 0
+    this.laserBlockedCooldownMs = 0
+    this.droneHitCooldownMs = 0
+    this.knockbackVx = 0
+    this.knockbackVy = 0
+    this.knockbackTimerMs = 0
     this.heldCard = null
     this.placements = {}
     this.placeProgress = 0
@@ -323,10 +368,15 @@ export class LevelScene extends Phaser.Scene {
     this.playerCaughtEmitted = false
     this.antiManager?.destroy()
     this.antiManager = null
+    gameAudio.stopTitleAmbience()
+    gameAudio.stopMapAdventureMusic()
     gameAudio.setMusicSpeed(1)
-    gameAudio.setCustomTrack(this.levelPublic.soundtrack ?? null)
-    if (this.levelPublic.soundtrack) {
-      gameAudio.playSoundtrackFanfare(this.levelPublic.soundtrack)
+    const activeTrack = this.levelPublic.soundtrack
+      ? toDualVoiceFromAiTrack(this.levelPublic.soundtrack)
+      : getSectorSoundtrack(this.levelPublic.id)
+    gameAudio.setLevelTrack(activeTrack)
+    if (!this.inputPaused) {
+      gameAudio.startLevelMusicIfAllowed()
     }
     this.timeLimit = timeLimitFor(this.levelPublic.parTimeSec)
     this.elapsed = 0
@@ -350,6 +400,7 @@ export class LevelScene extends Phaser.Scene {
     this.drawFloorAndBays()
     this.drawDiagram()
     this.spawnCards()
+    this.drawMaze()
     this.createLaunchPad()
     this.createPlayer()
     this.setupInput()
@@ -358,7 +409,13 @@ export class LevelScene extends Phaser.Scene {
     }
 
     const unlocked = (this.registry.get('unlockedHintIds') as string[] | undefined) ?? []
-    this.hintOrbManager = new HintOrbManager(this, this.levelPublic, this.catalog, unlocked)
+    this.hintOrbManager = new HintOrbManager(
+      this,
+      this.levelPublic,
+      this.catalog,
+      unlocked,
+      this.mazeLayout.walls,
+    )
 
     if (this.coopContext) {
       for (const hint of this.coopContext.initialHints) {
@@ -398,6 +455,7 @@ export class LevelScene extends Phaser.Scene {
         this.timeExpiredEmitted = true
         this.inputPaused = true
         gameAudio.setMusicSpeed(1)
+        gameAudio.stopLevelMusic()
         gameEvents.emit('TIME_EXPIRED', {
           levelId: this.levelPublic.id,
           elapsedSec: this.lastTickSecond,
@@ -544,6 +602,7 @@ export class LevelScene extends Phaser.Scene {
       .setDepth(15)
 
     const layout = computeDiagramLayout(this.levelPublic)
+    this.diagramLayout = layout
 
     // Trazas PCB ortogonales entre nodos + vías en esquinas + etiquetas sin colisión
     const edgeGraphics = this.add.graphics().setDepth(10)
@@ -711,6 +770,7 @@ export class LevelScene extends Phaser.Scene {
 
   private spawnCards(): void {
     const warehouseItems = computeWarehouseCardsLayout(this.levelPublic.cards, this.levelPublic.id)
+    this.warehouseLayout = warehouseItems
 
     for (const item of warehouseItems) {
       const { cardId, serviceId, x, y, w, h } = item
@@ -779,6 +839,111 @@ export class LevelScene extends Phaser.Scene {
         container,
         bg,
       })
+    }
+  }
+
+  private drawMaze(): void {
+    this.mazeLayout = computeMazeLayout(this.levelPublic, this.diagramLayout, this.warehouseLayout)
+
+    // Zonas Turbo esmeralda en corredores clave
+    for (const pad of this.mazeLayout.turboPads) {
+      const cx = pad.rect.x + pad.rect.w / 2
+      const cy = pad.rect.y + pad.rect.h / 2
+      this.add.rectangle(cx, cy, pad.rect.w, pad.rect.h, 0x0b3a32, 0.92).setStrokeStyle(2, 0x38e59d).setDepth(12)
+      const symbol = pad.dirX > 0 ? '>>' : pad.dirX < 0 ? '<<' : pad.dirY < 0 ? '^^' : 'vv'
+      const chevron = this.add
+        .text(cx, cy, symbol, {
+          fontFamily: 'Space Mono, monospace',
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#38e59d',
+        })
+        .setResolution(2)
+        .setOrigin(0.5, 0.5)
+        .setDepth(13)
+      this.turboVisuals.push({ pad, chevron })
+    }
+
+    // Muros mamparo y compuertas láser temporizadas
+    for (const wall of this.mazeLayout.walls) {
+      const cx = wall.rect.x + wall.rect.w / 2
+      const cy = wall.rect.y + wall.rect.h / 2
+      if (wall.kind === 'wall') {
+        this.add
+          .rectangle(cx + 2, cy + 3, wall.rect.w, wall.rect.h, 0x070510, 0.85)
+          .setDepth(17)
+        this.add
+          .rectangle(cx, cy, wall.rect.w, wall.rect.h, 0x261f3d, 0.98)
+          .setStrokeStyle(2, 0x6c5aa8)
+          .setDepth(18)
+
+        // Detalle retro metálico (remaches o tira LED sutil)
+        if (wall.orientation === 'v' && wall.rect.h >= 36) {
+          this.add.rectangle(cx, cy, 4, wall.rect.h - 14, 0x3e3263).setDepth(18)
+          this.add.circle(cx, wall.rect.y + 8, 2, 0xffd166).setDepth(19)
+          this.add.circle(cx, wall.rect.y + wall.rect.h - 8, 2, 0xffd166).setDepth(19)
+        } else if (wall.orientation === 'h' && wall.rect.w >= 36) {
+          this.add.rectangle(cx, cy, wall.rect.w - 14, 3, 0x3e3263).setDepth(18)
+          this.add.circle(wall.rect.x + 8, cy, 2, 0x38bdf8).setDepth(19)
+          this.add.circle(wall.rect.x + wall.rect.w - 8, cy, 2, 0x38bdf8).setDepth(19)
+        }
+      } else {
+        // Compuerta láser con emisores en los extremos
+        const beam = this.add.rectangle(cx, cy, wall.rect.w, wall.rect.h, 0xff3b6b, 0.72).setDepth(19)
+        const core = this.add
+          .rectangle(
+            cx,
+            cy,
+            wall.orientation === 'v' ? 3 : wall.rect.w,
+            wall.orientation === 'v' ? wall.rect.h : 3,
+            0xf7f0e1,
+            0.85,
+          )
+          .setDepth(20)
+
+        if (wall.orientation === 'v') {
+          this.add
+            .rectangle(cx, wall.rect.y + 4, wall.rect.w + 4, 8, 0x1e1933)
+            .setStrokeStyle(1.5, 0xffd166)
+            .setDepth(21)
+          this.add
+            .rectangle(cx, wall.rect.y + wall.rect.h - 4, wall.rect.w + 4, 8, 0x1e1933)
+            .setStrokeStyle(1.5, 0xffd166)
+            .setDepth(21)
+        } else {
+          this.add
+            .rectangle(wall.rect.x + 4, cy, 8, wall.rect.h + 4, 0x1e1933)
+            .setStrokeStyle(1.5, 0xffd166)
+            .setDepth(21)
+          this.add
+            .rectangle(wall.rect.x + wall.rect.w - 4, cy, 8, wall.rect.h + 4, 0x1e1933)
+            .setStrokeStyle(1.5, 0xffd166)
+            .setDepth(21)
+        }
+        this.laserVisuals.push({ wall, beam, core })
+      }
+    }
+
+    // Drones Firewall patrullando sectores 6–10
+    for (const def of this.mazeLayout.drones) {
+      const startY = (def.minY + def.maxY) / 2
+      const halo = this.add.circle(0, 0, def.radius + 5, 0xff3b6b, 0.14).setStrokeStyle(1.5, 0xff3b6b, 0.65)
+      const hull = this.add.rectangle(0, 0, 20, 20, 0x241e3b).setStrokeStyle(2, 0xff6b2b)
+      hull.setRotation(Math.PI / 4)
+      const visor = this.add.rectangle(0, 0, 10, 4, 0xffd166)
+      const tag = this.add
+        .text(0, -19, 'FW', {
+          fontFamily: 'Space Mono, monospace',
+          fontSize: '8.5px',
+          fontStyle: 'bold',
+          color: '#ff6b2b',
+          stroke: '#090612',
+          strokeThickness: 3,
+        })
+        .setResolution(2)
+        .setOrigin(0.5, 1)
+      const container = this.add.container(def.x, startY, [halo, hull, visor, tag]).setDepth(56)
+      this.droneVisuals.push({ def, container, x: def.x, y: startY })
     }
   }
 
@@ -871,7 +1036,7 @@ export class LevelScene extends Phaser.Scene {
       .setVisible(false)
 
     this.playerContainer = this.add
-      .container(PAD_POS.x, PAD_POS.y - 108, [
+      .container(PLAYER_SPAWN.x, PLAYER_SPAWN.y, [
         this.playerAura,
         this.playerRing,
         this.playerSprite,
@@ -935,6 +1100,7 @@ export class LevelScene extends Phaser.Scene {
     }
 
     this.movePlayer(delta)
+    this.updateMazeElements(delta, time)
     this.updateTimer(delta)
     this.handleInteraction(delta)
     this.handleCoopPings()
@@ -956,6 +1122,7 @@ export class LevelScene extends Phaser.Scene {
         this.playerCaughtEmitted = true
         this.inputPaused = true
         gameAudio.setMusicSpeed(1)
+        gameAudio.stopLevelMusic()
         gameAudio.playPlayerCaught()
         this.cameras.main.shake(280, 0.01)
         this.spawnSparkles(this.playerContainer.x, this.playerContainer.y, 0xff1e56)
@@ -979,6 +1146,75 @@ export class LevelScene extends Phaser.Scene {
       const a = pulse.points[idx]!
       const b = pulse.points[idx + 1]!
       pulse.dot.setPosition(a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac)
+    }
+  }
+
+  private collidesWithMaze(cx: number, cy: number): { hit: boolean; hitLaser: boolean } {
+    for (const wall of this.mazeLayout.walls) {
+      if (wall.kind === 'laser' && isLaserGateActive(wall, this.elapsed) !== 'closed') {
+        continue
+      }
+      if (circleIntersectsRect(cx, cy, PLAYER_RADIUS, wall.rect)) {
+        return { hit: true, hitLaser: wall.kind === 'laser' }
+      }
+    }
+    return { hit: false, hitLaser: false }
+  }
+
+  private updateMazeElements(delta: number, time: number): void {
+    if (this.laserBlockedCooldownMs > 0) this.laserBlockedCooldownMs -= delta
+    if (this.droneHitCooldownMs > 0) this.droneHitCooldownMs -= delta
+
+    // Estado visual de compuertas láser (sincronizado por reloj de misión)
+    for (const lv of this.laserVisuals) {
+      const state = isLaserGateActive(lv.wall, this.elapsed)
+      if (state === 'open') {
+        lv.beam.setFillStyle(0x38e59d, 0.14)
+        lv.core.setFillStyle(0x38e59d, 0.25)
+      } else if (state === 'warning') {
+        const blink = Math.floor(time / 95) % 2 === 0
+        lv.beam.setFillStyle(0xffd166, blink ? 0.55 : 0.15)
+        lv.core.setFillStyle(0xffd166, blink ? 0.9 : 0.2)
+      } else {
+        const pulse = 0.72 + Math.sin(time * 0.025) * 0.16
+        lv.beam.setFillStyle(0xff3b6b, pulse)
+        lv.core.setFillStyle(0xf7f0e1, 0.9)
+      }
+    }
+
+    // Pulso visual en Turbo Pads
+    for (const tv of this.turboVisuals) {
+      const bob = Math.sin(time * 0.012) * 2
+      tv.chevron.setPosition(
+        tv.pad.rect.x + tv.pad.rect.w / 2 + tv.pad.dirX * bob,
+        tv.pad.rect.y + tv.pad.rect.h / 2 + tv.pad.dirY * bob,
+      )
+    }
+
+    // Patrulla de drones Firewall (sectores 6–10)
+    const px = this.playerContainer.x
+    const py = this.playerContainer.y
+    for (const dv of this.droneVisuals) {
+      const midY = (dv.def.minY + dv.def.maxY) / 2
+      const amp = (dv.def.maxY - dv.def.minY) / 2
+      dv.y = midY + Math.sin(this.elapsed * dv.def.speed + dv.def.phase) * amp
+      dv.container.setPosition(dv.x, dv.y)
+
+      if (this.droneHitCooldownMs <= 0 && !this.isDeploying) {
+        const dist = Math.hypot(px - dv.x, py - dv.y)
+        if (dist <= PLAYER_RADIUS + dv.def.radius + 2) {
+          this.droneHitCooldownMs = 1_100
+          const nx = dist > 0.1 ? (px - dv.x) / dist : -1
+          const ny = dist > 0.1 ? (py - dv.y) / dist : 0
+          this.knockbackVx = nx * 310
+          this.knockbackVy = ny * 310
+          this.knockbackTimerMs = 260
+          gameAudio.playDroneZap()
+          this.cameras.main.shake(95, 0.003)
+          this.spawnSparkles(px, py, 0xff6b2b)
+          this.emitPrompt('⚡ ¡Dron Firewall! Retroceso ligero — cruza cuando despeje el pasillo')
+        }
+      }
     }
   }
 
@@ -1013,10 +1249,63 @@ export class LevelScene extends Phaser.Scene {
       this.playerSprite.setTexture(`char-${this.activeSkin}-0`)
     }
 
+    if (this.turboTimerMs > 0) {
+      this.turboTimerMs = Math.max(0, this.turboTimerMs - delta)
+      this.playerAura.setStrokeStyle(2, 0x38e59d, 0.7)
+    } else {
+      this.playerAura.setStrokeStyle(1, 0xffd166, 0.25)
+    }
+
+    const activeSpeed = SPEED * (this.turboTimerMs > 0 ? 1.45 : 1)
+    let moveStepX = (vx * activeSpeed * delta) / 1000
+    let moveStepY = (vy * activeSpeed * delta) / 1000
+
+    if (this.knockbackTimerMs > 0) {
+      this.knockbackTimerMs = Math.max(0, this.knockbackTimerMs - delta)
+      moveStepX += (this.knockbackVx * delta) / 1000
+      moveStepY += (this.knockbackVy * delta) / 1000
+    }
+
     this.localVx = vx
     this.localVy = vy
-    this.playerContainer.x = Phaser.Math.Clamp(this.playerContainer.x + (vx * SPEED * delta) / 1000, 28, WORLD.width - 28)
-    this.playerContainer.y = Phaser.Math.Clamp(this.playerContainer.y + (vy * SPEED * delta) / 1000, 62, WORLD.height - 62)
+
+    let curX = this.playerContainer.x
+    let curY = this.playerContainer.y
+    const targetX = Phaser.Math.Clamp(curX + moveStepX, 28, WORLD.width - 28)
+    const targetY = Phaser.Math.Clamp(curY + moveStepY, 62, WORLD.height - 62)
+
+    const colX = this.collidesWithMaze(targetX, curY)
+    if (!colX.hit) {
+      curX = targetX
+    } else if (colX.hitLaser && this.laserBlockedCooldownMs <= 0) {
+      this.laserBlockedCooldownMs = 650
+      gameAudio.playLaserBlocked()
+      this.spawnSparkles(curX, curY, 0xff3b6b)
+    }
+
+    const colY = this.collidesWithMaze(curX, targetY)
+    if (!colY.hit) {
+      curY = targetY
+    } else if (colY.hitLaser && this.laserBlockedCooldownMs <= 0) {
+      this.laserBlockedCooldownMs = 650
+      gameAudio.playLaserBlocked()
+      this.spawnSparkles(curX, curY, 0xff3b6b)
+    }
+
+    this.playerContainer.x = curX
+    this.playerContainer.y = curY
+
+    // Activación de zonas Turbo al pasar por encima
+    for (const pad of this.mazeLayout.turboPads) {
+      if (circleIntersectsRect(curX, curY, 10, pad.rect)) {
+        if (this.turboTimerMs < 400) {
+          gameAudio.playTurboBoost()
+          this.spawnSparkles(curX, curY, 0x38e59d)
+        }
+        this.turboTimerMs = 1_800
+        break
+      }
+    }
   }
 
   private updateTimer(delta: number): void {
@@ -1079,6 +1368,7 @@ export class LevelScene extends Phaser.Scene {
         this.timeExpiredEmitted = true
         this.inputPaused = true
         gameAudio.setMusicSpeed(1)
+        gameAudio.stopLevelMusic()
         if (this.coopContext?.isHost) {
           this.emitCoopEvent({
             kind: 'TIME_SYNC_EXPIRED',

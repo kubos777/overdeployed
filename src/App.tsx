@@ -16,6 +16,7 @@ import { PUBLIC_LEVELS } from './data/generated-public-levels'
 import { GAME_CONFIG } from './game/config'
 import { gameAudio } from './game/audio'
 import { gameEvents, type CoopRegistryContext, type DeployResultPayload } from './game/events'
+import { getSectorSoundtrack } from './game/soundtracks'
 import { AuthGate } from './ui/AuthGate'
 import { CharacterEditor } from './ui/CharacterEditor'
 import { CoopLobbyModal } from './ui/CoopLobbyModal'
@@ -702,6 +703,7 @@ function GameShell({ userId, onSignOut }: GameShellProps): React.ReactElement {
             isFullscreen={isFullscreen}
             aiMeta={activeLevel.aiMeta ?? null}
             soundtrack={activeLevel.soundtrack ?? null}
+            trackName={activeLevel.soundtrack?.name ?? getSectorSoundtrack(activeLevel.id).name}
             coop={coopRoom ? { roomCode: coopRoom.code, members: coopRoom.members } : null}
             onToggleFullscreen={toggleFullscreen}
             onOpenGrimorio={() => setShowHints((v) => !v)}

@@ -15,6 +15,7 @@ interface HudProps {
   isFullscreen: boolean
   aiMeta?: AiGenerationMeta | null
   soundtrack?: LevelSoundtrack | null
+  trackName?: string
   coop?: {
     roomCode: string
     members: CoopMember[]
@@ -33,6 +34,7 @@ export function Hud({
   isFullscreen,
   aiMeta = null,
   soundtrack = null,
+  trackName,
   coop = null,
   onToggleFullscreen,
   onOpenGrimorio,
@@ -90,12 +92,16 @@ export function Hud({
     }
     const onPrompt = ({ text }: { text: string }) => setPrompt(text)
 
+    const unsubscribeMusic = gameAudio.subscribeMusicChange(() => {
+      setMusicOn(gameAudio.isMusicEnabled())
+    })
     gameEvents.on('LEVEL_TIMER_TICK', onTick)
     gameEvents.on('HURRY_UP_TRIGGERED', onHurryUp)
     gameEvents.on('ANTI_CHARACTER_SPAWNED', onAntiSpawn)
     gameEvents.on('SLOTS_UPDATED', onSlots)
     gameEvents.on('ACTION_PROMPT', onPrompt)
     return () => {
+      unsubscribeMusic()
       if (bannerTimeout !== null) window.clearTimeout(bannerTimeout)
       gameEvents.off('LEVEL_TIMER_TICK', onTick)
       gameEvents.off('HURRY_UP_TRIGGERED', onHurryUp)
@@ -294,7 +300,13 @@ export function Hud({
           <button
             type="button"
             className="retro-btn"
-            title={soundtrack ? `Música [M]: ${soundtrack.name} (${soundtrack.bpm} BPM)` : 'Alternar música [M]'}
+            title={
+              soundtrack
+                ? `Música [M]: ${soundtrack.name} (${soundtrack.bpm} BPM)`
+                : trackName
+                  ? `Música [M]: ${trackName}`
+                  : 'Alternar música [M]'
+            }
             style={{
               padding: '4px 9px',
               fontSize: 11,
@@ -307,6 +319,20 @@ export function Hud({
           >
             <PixelIcon name={musicOn ? 'music' : 'mute'} size={14} />
             <span className="retro-kbd">M</span>
+            {trackName && (
+              <span
+                style={{
+                  maxWidth: 112,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  color: musicOn ? 'var(--mint)' : 'var(--ink-muted)',
+                  fontSize: 10.5,
+                }}
+              >
+                {trackName}
+              </span>
+            )}
           </button>
           <button
             type="button"
