@@ -189,10 +189,10 @@ export function StartScreen({
           zIndex: 5,
           width: 'min(548px, 94vw)',
           padding: 0,
-          background: 'rgba(9, 14, 41, 0.9)',
-          backdropFilter: 'blur(5px)',
+          background: 'rgba(8, 12, 34, 0.78)',
+          backdropFilter: 'blur(10px)',
           borderColor: 'var(--gold)',
-          boxShadow: '0 10px 0 #040717, 0 0 54px rgba(56, 189, 248, 0.22)',
+          boxShadow: '0 10px 0 #040717, 0 0 56px rgba(56, 189, 248, 0.24)',
         }}
       >
         <div

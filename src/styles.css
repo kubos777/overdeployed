@@ -838,15 +838,15 @@ video {
 [data-amplify-authenticator] [data-amplify-container] {
   width: min(504px, 94vw);
   max-width: 100%;
-  background: rgba(9, 14, 41, 0.92);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(8, 12, 34, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 3px solid var(--gold);
   border-radius: 12px;
   box-shadow:
     0 10px 0 #040717,
-    0 24px 64px rgba(0, 0, 0, 0.78),
-    0 0 54px rgba(56, 189, 248, 0.24);
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    0 0 56px rgba(56, 189, 248, 0.24);
   overflow: hidden;
   place-self: center;
 }
