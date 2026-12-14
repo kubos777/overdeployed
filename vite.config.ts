@@ -124,6 +124,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['shared/**/*.test.ts', 'src/**/*.test.ts'],
+    include: ['shared/**/*.test.ts', 'src/**/*.test.ts', 'amplify/**/*.test.ts'],
   },
 })
