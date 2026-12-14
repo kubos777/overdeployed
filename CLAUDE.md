@@ -1,10 +1,14 @@
-# CLAUDE.md — AWS Architect Quest
+# CLAUDE.md — Overdeployed (AWS Architect Quest)
 
 ---
 
 ## 1. Project summary
 
-2D top-down educational game for the CódigoFacilito AWS Hackathon (deadline December 14, 2026). Players place AWS service cards into architecture diagram slots, then trigger a server-side Deploy that validates placements and returns a score. Stack: Vite + React 18 + Phaser 3 + TypeScript strict (client); Amplify Gen 2 — Cognito, AppSync, DynamoDB, Lambda (backend); Amazon Bedrock Converse API (AI level generation). The critical invariant: correct answers live only in a DynamoDB table accessible exclusively via IAM from the `submit-deploy` Lambda; they never travel to the client.
+**Overdeployed** is a 2D top-down retro arcade educational game for the **CódigoFacilito AWS Hackathon 2026** (deadline December 14, 2026, live at https://main.d1ak40tcjhemza.amplifyapp.com/). Players navigate sector mazes, collect official AWS service cards, place them into architecture blueprint slots, and trigger a server-side rocket **DEPLOY** that validates placements, calculates stars/scores, and updates a global/per-sector leaderboard.
+
+**Stack:** Vite + React 18 + Phaser 3 (`1440×820 FIT`) + TypeScript `strict` + procedural WebAudio 8-bit OST + responsive mobile touch controls (client); AWS Amplify Gen 2 — Cognito (custom 8-bit HTML verification email), AppSync (GraphQL + `NONE_DS` WebSockets Co-op up to 4 pilots), DynamoDB, Lambda, and unified CDK stacks `SecureInfra` + `Observability` (backend); Amazon Bedrock Converse API with DynamoDB caching, 5/h rate limiting, and `$0` procedural fallback (AI levels + 8-bit soundtracks).
+
+**Critical invariant:** correct answers (`answer`) live only inside `submit-deploy` (for static levels 01–10) and in the IAM-only `LevelAnswers` DynamoDB table (for AI levels). They never travel to the client or appear in `dist/`.
 
 ---
 
@@ -14,10 +18,9 @@
 - [ ] Does the change introduce `any` without an inline justification comment? → **Fix.**
 - [ ] Does the change add a secret, key, or account ID to source code? → **Reject.**
 - [ ] Does the change add IAM permissions beyond what the function strictly needs? → **Narrow scope.**
-- [ ] Does the change add or modify `shared/level-spec.ts` or `shared/scoring.ts` without updating tests? → **Add tests first.**
+- [ ] Does the change modify `shared/*`, `layout-engine.ts`, `touch-input.ts`, or `verification-email.ts` without keeping tests updated? → **Update tests first.**
 - [ ] Does the change add a `serviceId` to a level that is not in `content/services.json`? → **Add to catalog first.**
 - [ ] Does the change skip running `npm run validate:levels` after editing a level JSON? → **Run it.**
-- [ ] Does the change implement features from a spec whose `design.md` doesn't exist yet? → **Stop.**
 
 ---
 
@@ -26,297 +29,105 @@
 ### Core — analyze before touching
 
 | File | Why it's core |
-|------|--------------|
-| `shared/level-spec.ts` | Zod schemas used by Lambda + client + test; changing a type here breaks both |
-| `shared/scoring.ts` | Pure scoring logic; has Vitest tests that must keep passing |
-| `src/game/events.ts` | TypedEventEmitter contract between React and Phaser; both sides must agree |
-| `amplify/data/resource.ts` | AppSync schema; a model change requires a sandbox redeploy |
-| `infrastructure/template.yaml` | SAM template for `LevelAnswers` table and CloudWatch alarm |
+|------|---------------|
+| `shared/level-spec.ts` | Zod schemas used by Lambda + client + tests; `toPublicLevel()` is the anti-cheat boundary |
+| `shared/scoring.ts` | Pure scoring, stars, attempt limits (`MAX_DEPLOY_ATTEMPTS = 3`), and `resolveDeployModalActions()` |
+| `shared/hazard-rules.ts` | Pure HP/damage/heal, HURRY UP (`01:30` remaining), Anti-Pilot (`01:00`), and Co-op clock sync |
+| `shared/coop-protocol.ts` | Co-op room code and WebSocket event contract (`NONE_DS`) |
+| `src/game/events.ts` | `TypedEventEmitter` contract between React and Phaser (gameplay, revive, Co-op, touch controls) |
+| `amplify/data/resource.ts` | AppSync schema (`PlayerProfile`, `LevelProgress`, `LeaderboardEntry`, `GeneratedLevel`, `CoopRoom`, mutations & subscriptions) |
+| `amplify/backend.ts` | Unified Amplify Gen 2 + CDK stacks (`SecureInfra` + `Observability`) and minimum-privilege IAM grants |
 
 ### Extensible — follow existing patterns
 
 | File | Pattern to follow |
-|------|------------------|
-| `src/game/scenes/LevelScene.ts` | Add entities following `SlotState`/`CardState` pattern; keep `update()` delegating to private methods |
-| `src/ui/Hud.tsx` | Subscribe to `gameEvents` in `useEffect`, always clean up with `gameEvents.off()` |
-| `amplify/functions/submit-deploy/handler.ts` | Use `checkPlacements()` and `scoreFor()` from `shared/`; never read `answer` from client input |
-| `content/services.json` | Additive only; never change an existing `id` |
-
-### Generatable — create from scratch per spec
-
-| File | Generator |
-|------|-----------|
-| `content/levels/level-NN.json` | Use `aws-level-author` Kiro skill; run `validate:levels` after |
-| `src/ui/GrimorioPanel.tsx` | Per `grimorio-hints` spec design |
-| `src/game/entities/HintOrb.ts` | Per `grimorio-hints` spec design |
-| `amplify/functions/generate-level/handler.ts` | Per `ai-levels` spec design |
-| `docs/kiro-journey.md`, `docs/demo-script.md`, `docs/credits.md` | Per `polish-demo` spec |
+|------|-------------------|
+| `src/game/scenes/LevelScene.ts` | Keep `update()` delegating to private helpers; always clean up `gameEvents.off(...)` in `onShutdown()` |
+| `src/game/entities/*` | `HintOrb`, `AntiCharacter`, `ShootingStar`, `PowerUpManager`, `DukeEnemy`, `SpaceSnake` |
+| `src/ui/Hud.tsx` & `src/ui/TouchControls.tsx` | Subscribe to `gameEvents` in `useEffect`, clean up on unmount; preserve `100dvh` & safe-area mobile layout |
+| `src/ui/SpaceBackdropCanvas.tsx` | Shared interactive zero-G space backdrop used by both `AuthGate.tsx` and `StartScreen.tsx` |
+| `amplify/functions/submit-deploy/handler.ts` | Validate with `checkPlacements()` + `scoreFor()` from `shared/`; never accept or return `answer` |
+| `amplify/functions/generate-level/handler.ts` | Validate Bedrock output with `LevelSpecSchema`, cache in DynamoDB, enforce `RateLimit`, fall back to `shared/procedural-level.ts` |
+| `amplify/auth/verification-email.ts` | Inline-CSS HTML email for Cognito (`{####}` once, `<= 20,000` chars) |
+| `content/services.json` | Additive only; never rename an existing `id` |
 
 ---
 
-## 4. Current implementation state
+## 4. Current implementation state (All MVP + stretch specs shipped)
 
-### Done
-
-- `shared/level-spec.ts` — full zod schema with cross-field validation, `toPublicLevel()`, `checkPlacements()`
-- `shared/scoring.ts` — `starsFor()`, `timeBonus()`, `scoreFor()`, `unlocksNext()` with Vitest tests
-- `scripts/validate-levels.ts` — validates all level JSONs against schema and catalog; exits with code 1 on failure
-- `content/levels/level-01.json` — level 1 (Proyectos, equipo y gastos), 5 slots, 8 cards, 3 decoys
-- `content/services.json` — 34 AWS services in catalog
-- `src/game/events.ts` — `TypedEventEmitter`, `GameEventMap`, singleton `gameEvents`
-- `src/game/config.ts` — Phaser 960×640, scenes `[BootScene, LevelScene]`
-- `src/game/scenes/BootScene.ts` — loads catalog, registers `mockLevel01`, starts LevelScene
-- `src/game/scenes/LevelScene.ts` — full playable scene: diagram render, card scatter, WASD movement, [E] pickup/place, [Q] drop, DEPLOY hold
-- `src/ui/Hud.tsx` — timer, slot counter, Grimorio stub, exit stub
-- `src/App.tsx` — mounts Phaser game, overlays Hud
-- `src/data/services.ts` — `loadServiceCatalog()`, `resolveIcon()`
-- `src/data/mock-level.ts` — parses level-01 and strips answer (temporary until backend)
-- `amplify/auth/resource.ts` — Cognito with email login
-- `amplify/data/resource.ts` — `PlayerProfile`, `LevelProgress`, `LeaderboardEntry`, `GeneratedLevel` models
-- `amplify/backend.ts` — wires auth + data
-- `infrastructure/template.yaml` — SAM: `LevelAnswers` table, `LambdaAccessPolicy`, `LambdaErrorAlarm`
-- `docs/architecture.md` — Mermaid architecture diagram + services table
-
-### Pending (placeholder handlers)
-
-- `amplify/functions/submit-deploy/handler.ts` — returns stub; full implementation requires `backend` spec
-- `amplify/functions/generate-level/handler.ts` — returns stub; full implementation requires `ai-levels` spec
-
-### Not started
-
-- Levels 2–10 (`content/levels/level-02.json` through `level-10.json`)
-- Auth gate + lobby + character editor (`src/ui/AuthGate.tsx`, `Lobby.tsx`, `CharacterEditor.tsx`)
-- Level map with lock/star display (`src/ui/LevelMap.tsx`)
-- Leaderboard UI (`src/ui/Leaderboard.tsx`)
-- Grimorio panel + HintOrb entity (`src/ui/GrimorioPanel.tsx`, `src/game/entities/HintOrb.ts`)
-- Bedrock level generation (Lambda + React trigger)
-- Tutorial, sound effects, star animation
-- `docs/kiro-journey.md`, `docs/demo-script.md`, `docs/credits.md`
+- **Levels & Catalog:** `content/services.json` (34 official AWS SVG icons in `public/icons/aws/`) + all 10 campaign levels `content/levels/level-01.json` through `level-10.json` validated by `scripts/validate-levels.ts` and exported answer-free to `src/data/generated-public-levels.ts`.
+- **Game Engine (`src/game/`):** `1440×820` `Scale.FIT` Phaser 3 engine with deterministic sector mazes & BFS reachability (`layout-engine.ts`), laser gates, turbo pads, rotating asteroids with knockback, shooting stars, HP bar (`100 HP`), Winged Speed Boots, Health Potions, HURRY UP (`01:30` remaining, `1.5×` clock), Anti-Pilot + translucent spirits (`01:00`), Level 09 Java Dukes, Level 10 2 growing Neon Python Space Snakes that can unplug cards, 12-track dual-voice 8-bit WebAudio OST (`soundtracks.ts`), and `PLAYER_REVIVE` ship-retry system.
+- **UI & Mobile (`src/ui/`):** Interactive deep-space `AuthGate` & `StartScreen` (`SpaceBackdropCanvas.tsx`), 8-bit mascot `CharacterEditor` (`Cody`, `Kiro`, `Gopher`, `Ferris`), `LevelMap` with AI Challenge Generator, 3-act 8-bit `MissionBriefingModal` cutscenes, `RocketDeployCinema` & `DeployResultModal`, persistent `GrimorioPanel` (Bitácora de Pistas), live `Leaderboard`, `CoopLobbyModal`, 3-act AWS Guardian `VictoryFinaleModal`, and full mobile/touch support (`100dvh`, safe areas, `Hud.tsx` compact mode, `TouchControls.tsx` multitouch joystick + contextual hold buttons).
+- **Backend & AWS (`amplify/`):** Cognito User Pool with custom retro HTML verification email (`verification-email.ts`), AppSync GraphQL + `NONE_DS` WebSocket Co-op (`publishRoomEvent`/`onRoomEvent`), DynamoDB tables (`PlayerProfile`, `LevelProgress`, `LeaderboardEntry`, `GeneratedLevel`, `CoopRoom`), Lambdas (`submit-deploy`, `generate-level` with Bedrock Converse API + token telemetry + procedural fallback), CDK `SecureInfra` (`LevelAnswers`, `RateLimit` TTL 2h), and CDK `Observability` (CloudWatch Lambda error alarm).
 
 ---
 
 ## 5. Event contract
 
-Full source: `src/game/events.ts`
+Full source: `src/game/events.ts`.
 
-```typescript
-export interface DeployResultPayload {
-  stars: number       // 0 | 1 | 2 | 3
-  score: number       // ≥ 0
-  wrongSlotIds: string[]
-  correct: number
-  total: number
-}
+- **React → Phaser:** `LOAD_LEVEL`, `PLAYER_PROFILE_UPDATED`, `PLAYER_COLOR_CHANGED`, `DEPLOY_RESULT`, `DEPLOY_ERROR`, `SET_INPUT_PAUSED`, `PLAYER_REVIVE`, `TOUCH_MOVE`, `TOUCH_ACTION`, `TOUCH_DROP`, `TOUCH_PING`, `COOP_REMOTE_EVENT`, `COOP_MEMBERS_UPDATED`.
+- **Phaser → React:** `DEPLOY_REQUEST`, `TIME_EXPIRED`, `LEVEL_TIMER_TICK`, `HURRY_UP_TRIGGERED`, `ANTI_CHARACTER_SPAWNED`, `PLAYER_CAUGHT`, `PLAYER_HEALTH_UPDATED`, `PLAYER_DEFEATED`, `SLOTS_UPDATED`, `HINT_COLLECTED`, `ACTION_PROMPT`, `INTERACTION_STATE`, `COOP_LOCAL_EVENT`.
 
-export type GameEventMap = {
-  // React → Phaser
-  LOAD_LEVEL: LevelPublic                        // load and restart LevelScene with new level
-  PLAYER_COLOR_CHANGED: { color: string }        // update player sprite color
-
-  // Phaser → React
-  DEPLOY_REQUEST: { placements: Record<string, string> }  // slotId → cardId
-  DEPLOY_RESULT: DeployResultPayload             // server validation result
-  LEVEL_TIMER_TICK: { elapsed: number }          // integer seconds since level start
-  SLOTS_UPDATED: { filled: number; total: number }
-  HINT_COLLECTED: { hintId: string }
-}
-```
-
-Usage pattern (React side):
-```typescript
-useEffect(() => {
-  const handler = (data: GameEventMap['DEPLOY_RESULT']) => { /* ... */ }
-  gameEvents.on('DEPLOY_RESULT', handler)
-  return () => gameEvents.off('DEPLOY_RESULT', handler)
-}, [])
-```
-
-Usage pattern (Phaser side):
-```typescript
-// In create():
-gameEvents.on('LOAD_LEVEL', this.onLoadLevel)
-// In shutdown():
-gameEvents.off('LOAD_LEVEL', this.onLoadLevel)
-// Emit:
-gameEvents.emit('DEPLOY_REQUEST', { placements: { ...this.placements } })
-```
+Always subscribe in `useEffect` (React) or `create()` (Phaser) and unsubscribe in cleanup / `onShutdown()`.
 
 ---
 
 ## 6. Data flow: answer security
 
 ```
-content/levels/level-NN.json (full LevelSpec, includes answer)
-        |
-        | read at build time / by Lambda only
-        v
-infrastructure/template.yaml → DynamoDB LevelAnswers table
-        |                       (PK: levelId, attr: answer JSON)
-        |                       IAM policy: only submit-deploy Lambda can GetItem/Query
-        v
-submit-deploy Lambda (handler.ts)
-        |
-        | 1. receives: { levelId, placements: Record<slotId, cardId>, elapsedSec, failedDeploys }
-        | 2. reads answer from DynamoDB LevelAnswers (IAM GetItem)
-        | 3. calls checkPlacements(spec, placements) → { correct, total, wrongSlotIds }
-        | 4. calls scoreFor({ correct, total, elapsedSec, parTimeSec, failedDeploys })
-        | 5. returns: { stars, score, correct, total, wrongSlotIds }
-        |             ← answer field is NEVER included in this response
-        v
-React client (src/ui/)
-        |
-        | receives DeployResultPayload (no answer, no correct serviceIds)
-        | emits DEPLOY_RESULT to Phaser via gameEvents
-        v
-LevelScene
-        | marks wrongSlotIds in red, correct slots in green
-        | does NOT know which service was correct
+content/levels/level-01..10.json (full LevelSpec with answer)
+  ├── build-time scripts/export-public-levels.ts → toPublicLevel() → src/data/generated-public-levels.ts (NO answer)
+  └── bundled server-side into submit-deploy Lambda
+
+generate-level Lambda (Bedrock Converse / procedural fallback)
+  ├── writes full LevelSpec (with answer) → CDK SecureInfra DynamoDB LevelAnswers (IAM-only)
+  └── writes LevelPublic (NO answer) → AppSync GeneratedLevel + returns LevelPublic to client
+
+submit-deploy Lambda
+  ├── validates Cognito JWT + unlock order + attemptsLeft (< 3)
+  ├── reads answer from static bundle or LevelAnswers (IAM GetItem)
+  ├── runs checkPlacements() + scoreFor() from shared/
+  └── returns { stars, score, correct, total, wrongSlotIds, isNewBest } (NEVER answer)
 ```
 
-The client builds `LevelPublic` from `toPublicLevel(spec)` which strips `answer` with:
-```typescript
-const { answer: _answer, ...rest } = spec
-return rest
-```
-
-The `src/data/mock-level.ts` already applies this. When the backend is wired, the GraphQL resolver must return only the `LevelPublic` shape.
+Verify zero leaks after build: `grep -rn '"answer"' dist/` must return 0 matches.
 
 ---
 
 ## 7. TypeScript paths
 
-`tsconfig.json`:
-```json
-{
-  "compilerOptions": {
-    "paths": {
-      "shared/*": ["./shared/*"]
-    }
-  },
-  "include": ["src", "shared"]
-}
-```
-
-`vite.config.ts`:
-```typescript
-resolve: {
-  alias: {
-    shared: resolve(__dirname, 'shared'),
-  },
-}
-```
-
-**Correct import from `src/`:**
-```typescript
-import { LevelSpecSchema } from 'shared/level-spec'
-// or with relative path:
-import { LevelSpecSchema } from '../../shared/level-spec'
-```
-
-**Correct import from `amplify/functions/`:**
-```typescript
-// Lambda functions are outside the Vite alias scope; use relative paths:
-import { checkPlacements, starsFor } from '../../../shared/level-spec'
-```
-
-Do not propose `@shared/`, `~/shared/`, or any other alias that isn't configured here.
+- From `src/`: import from `'shared/...'` or relative `'../../shared/...'`.
+- From `amplify/functions/`: always use relative paths `'../../../shared/...'` (outside Vite alias scope).
+- Type-check both: `npm run typecheck` and `npm run typecheck:amplify`.
 
 ---
 
 ## 8. Testing conventions
 
-**Framework:** Vitest 2.1.0
-
-**What is tested:** `shared/` logic only. The game engine (Phaser), React components, and Lambda handlers are not unit-tested; they are validated by manual smoke tests and the CI build.
-
-**Where tests live:** `shared/*.test.ts` (e.g., `shared/scoring.test.ts`)
-
-**Run tests:**
-```bash
-npm test          # single-run, all tests
-npx vitest run    # equivalent
-```
-
-**What to test when modifying `shared/`:**
-- Every public function exported from the modified file
-- Boundary values: 0 %, 50 %, 75 %, 100 % accuracy; elapsed = parTimeSec; elapsed = 3×parTimeSec
-- Invalid inputs that the zod schema should reject
-
-**Do not:**
-- Write tests that import from `src/` or `amplify/`
-- Use `vi.mock()` to skip validation — test against real zod schemas
-- Leave a failing test in the commit
+- **Framework:** Vitest (`npm test` → `vitest run`).
+- **Scope (`vite.config.ts`):** `shared/**/*.test.ts`, `src/**/*.test.ts`, `amplify/**/*.test.ts` — currently **9 test files, 54 passing tests**:
+  - `shared/level-spec.test.ts` (11)
+  - `shared/scoring.test.ts` (14)
+  - `shared/hazard-rules.test.ts` (6)
+  - `shared/coop-protocol.test.ts` (3)
+  - `shared/procedural-level.test.ts` (2)
+  - `src/data/services.test.ts` (6)
+  - `src/game/layout-engine.test.ts` (4)
+  - `src/game/touch-input.test.ts` (5)
+  - `amplify/auth/verification-email.test.ts` (3)
+- Do not mock away Zod validation; test real schemas and boundary conditions.
 
 ---
 
 ## 9. AWS infrastructure
 
-Two separate systems manage AWS resources. Do not mix them.
+Everything is unified under **Amplify Gen 2 + AWS CDK** in `amplify/backend.ts` (no separate SAM deployment needed):
 
-### Amplify Gen 2 (`amplify/` directory)
-
-Managed by `npx ampx sandbox` (dev) and Amplify Hosting CI/CD (production).
-
-| Resource | File |
-|----------|------|
-| Cognito User Pool | `amplify/auth/resource.ts` |
-| AppSync API + DynamoDB tables | `amplify/data/resource.ts` |
-| Lambda submit-deploy | `amplify/functions/submit-deploy/` |
-| Lambda generate-level | `amplify/functions/generate-level/` |
-
-**Tables created by Amplify:** `PlayerProfile`, `LevelProgress`, `LeaderboardEntry`, `GeneratedLevel`
-
-### SAM template (`infrastructure/template.yaml`)
-
-Deployed separately with `sam deploy`. Manages resources that Amplify cannot create directly.
-
-| Resource | Reason for SAM |
-|----------|---------------|
-| `LevelAnswers` DynamoDB table | Must be IAM-only; cannot have an AppSync resolver |
-| `LambdaAccessPolicy` | Grants `submit-deploy` Lambda `GetItem`/`Query` on `LevelAnswers` |
-| `LambdaErrorAlarm` | CloudWatch alarm on Lambda `Errors` metric ≥ 5 in 5 min |
-
-**AWS Budgets** is not in the SAM template (CloudFormation does not support it). Configure the cost alert manually from the AWS Budgets console.
-
-The SAM `SubmitDeployFunctionArn` parameter must be updated with the real ARN after the first Amplify deployment.
-
----
-
-## 10. Open tasks by spec
-
-### backend (high priority — blocks full playability)
-- Implement `submit-deploy` Lambda: read answer from `LevelAnswers` table, call `checkPlacements()` + `scoreFor()`, update `LevelProgress` + `LeaderboardEntry`, return `DeployResultPayload`
-- Implement AppSync mutations that invoke Lambda (custom resolver or HTTP datasource)
-- Wire `src/App.tsx` with `AuthGate` (Cognito Authenticator)
-- Implement `PlayerProfile` creation on first login
-- Implement level map with locked/starred display using `LevelProgress`
-- Implement leaderboard query and UI
-- Remove `src/data/mock-level.ts` once backend serves levels
-
-### levels 2–10 (content — can be done in parallel)
-- Create `content/levels/level-02.json` through `level-10.json`
-- Topics per product spec: Agentes IA + AWS · Cómputo · Almacenamiento y BD · Frontend auth y redes · Amplify · IA generativa · Prototipo a producción · Jefe arquitectura combinada · Jefe final producción completa
-- Use `aws-level-author` Kiro skill; run `npm run validate:levels` after each pair
-
-### grimorio-hints
-- `HintOrb` Phaser entity: spawn every 12 s, max 3, visible 6 s, blink last 2 s, fade
-- Collect on player contact → show hint bubble → emit `HINT_COLLECTED`
-- `GrimorioPanel` React component: list collected hints, search/filter
-- Persist `hintsUnlocked[]` in `PlayerProfile` via AppSync
-
-### ai-levels
-- Implement `generate-level` Lambda with Bedrock Converse API
-- Validate LLM output with `LevelSpecSchema`, retry up to 2 times on failure
-- Cache valid generated levels in `GeneratedLevel` table
-- Fallback to a hand-written level if Bedrock fails
-- Rate-limit to 5 requests/user/hour
-- Minimum-privilege IAM: only `bedrock:InvokeModel` on `BEDROCK_MODEL_ID`
-
-### polish-demo
-- 30-second interactive tutorial on first play
-- Sound effects: pick up, place, correct, error, victory; [M] mute toggle
-- Star animation on result screen
-- `docs/kiro-journey.md` with screenshots of Kiro usage
-- `docs/demo-script.md` for 2-minute demo video
-- `docs/credits.md` with all third-party asset attributions
-- Smoke test: register → level 1 → Deploy → leaderboard
+- **Amplify Auth:** Cognito User Pool + custom 8-bit HTML verification email (`amplify/auth/`).
+- **Amplify Data:** AppSync GraphQL + `NONE_DS` WebSockets + DynamoDB (`PlayerProfile`, `LevelProgress`, `LeaderboardEntry`, `GeneratedLevel`, `CoopRoom`).
+- **Amplify Functions:** `submit-deploy` and `generate-level` Lambdas.
+- **CDK Stack `SecureInfra`:** IAM-only `LevelAnswers` and `RateLimit` (TTL 2h) DynamoDB tables.
+- **CDK Stack `Observability`:** CloudWatch Lambda error alarm (`Errors >= 5` in 5 min).
+- **Amplify Hosting:** CloudFront + S3 serving `dist/` (`< 3.5 MB`) at `https://main.d1ak40tcjhemza.amplifyapp.com/`.
+- **AWS Budgets:** Configured in the AWS Console for `$0` cost alerting.
